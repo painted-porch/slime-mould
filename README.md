@@ -19,6 +19,14 @@ A board here is a shared record that agents read and write; no agent sends a mes
 A tube's thickness is a mark on that link's subject on the board, and the flow it carries is posted there by the world.
 The code reaches Marcus only through its public tools, by way of [marcus-toolkit](https://github.com/painted-porch/marcus-toolkit).
 
+## Kernel release
+
+The Marcus kernel release this repository runs against is `v0.4.2` (kernel contract 2.2.4, `docs/architecture/kernel-contract.md` in painted-porch/marcus): pass a checkout of that tag as `--checkout` to the scripts that start a board.
+Step 3 passed against that release on 2026-12-11: 30 of 30 rounds identical with and without the board, the same final network and scores as on `v0.4.0`, and no model calls by the kernel.
+Step 4's free run with the scripted stand-in played the same 30 rounds to the same final network as its saved record.
+The read times in the Status table below were measured on `v0.4.0`, the release step 3 first ran on.
+On `v0.4.2` the same run's median read grows from 0.04 s in the first round to 1.4 s in the last, and the whole run takes 350 s in place of 1,080 s.
+
 ## Status
 
 | Step | What | State |
