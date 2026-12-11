@@ -42,6 +42,8 @@ def main() -> int:
     parser.add_argument("step2", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--coast", type=Path, required=True)
+    parser.add_argument("--ai", type=Path, default=None,
+                        help="a step 4 rerun folder; its local, shuffled and ablation colonies are added")
     args = parser.parse_args()
     nets = json.loads((args.step1 / "networks.json").read_text())
     checks = json.loads((args.step1 / "check.json").read_text())["panels"]
@@ -65,6 +67,9 @@ def main() -> int:
                    "city-links": {"points": cities.round(5).tolist(), "edges": graphs["city_edges"].tolist()}},
         "coast": [piece.round(4).tolist() for piece in (plane(p) for p in coastline(args.coast))],
         "names": {str(i): ANCHORS[i][0] for i in (15, 0, 16, 7, 28, 24, 3, 12)},
+        "water": [[name, *plane(np.array([[lon, lat]]))[0].round(5).tolist()]
+                  for name, lon, lat in (("Tokyo Bay", 139.83, 35.47), ("Sagami Bay", 139.33, 35.16),
+                                         ("Pacific Ocean", 140.55, 35.02))],
         "rail": {"points": rail_points.round(5).tolist(),
                  "links": [[int(i), int(j)] for i, j, _ in rail["links"]]},
         "runs": [], "scores": []}
@@ -88,6 +93,26 @@ def main() -> int:
         if row.get("connects_all_cities"):
             data["scores"].append({"name": name, "TL": row["TL_MST"], "MD": row["MD_MST"], "FT": row["FT"],
                                    "run": index})
+    if args.ai is not None:
+        for colony, name in (("local", "AI cities, true flows"), ("shuffled", "AI cities, scrambled flows (control)"),
+                             ("ablation", "AI cities, never told it is a slime mould (control)")):
+            loaded_frames = np.load(args.ai / colony / "frames-ai-rounds.npz")
+            frames = loaded_frames["frames"].astype(np.float64)
+            full = float(frames[-1].max()) or 1.0
+            widths = np.rint(255 * (np.clip(frames, 0, full) / full) ** 0.25).astype(np.uint8)
+            index = len(data["runs"])
+            if colony == "local":
+                data["first"] = index
+            data["runs"].append({"name": name, "short": "33 Haiku agents, 30 rounds", "graph": "city-links",
+                                 "rounds": True, "t": [int(t) for t in loaded_frames["t"]],
+                                 "frames": base64.b64encode(widths.tobytes()).decode()})
+            final = json.loads((args.ai / colony / "results.json").read_text())["final"]
+            if final.get("connects_all_cities"):
+                data["scores"].append({"name": name, "TL": final["TL_MST"], "MD": final["MD_MST"], "FT": final["FT"],
+                                       "run": index})
+            else:
+                data["scores"].append({"name": name + ": a city cut off", "TL": None, "MD": None, "FT": None,
+                                       "run": index})
     page = (HERE / "replay_template.html").read_text().replace("__DATA__", json.dumps(data, separators=(",", ":")))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(page)

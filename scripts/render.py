@@ -34,10 +34,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import patheffects
 from matplotlib.collections import LineCollection
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 
 from slime_mould.geo import ANCHORS, coastline, fit, plane
-from slime_mould.networks import onto_cities
+from slime_mould.networks import city_network, mst_pairs, onto_cities
 
 DISH = "#1d2326"
 TUBE = "#f2c230"
@@ -45,10 +46,18 @@ CITY = "#f4f1e8"
 INK = "#e8e4d8"
 MUTED = "#9aa3a6"
 COAST = "#4f7486"
+WATER_LABEL = "#5f8aa0"
 TOKYO = 15
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
 #: Cities named on the maps: a few spread over the region.
 NAMED = (15, 0, 16, 7, 28, 24, 3, 12)
+#: Tube colour by thickness: one hue (the slime mould's yellow), dim amber for a thin tube receding toward the
+#: dark dish, bright pale yellow for the thickest; width follows thickness too, so colour is never the only cue.
+THICKNESS_COLOURS = LinearSegmentedColormap.from_list(
+    "thickness", ["#5a4314", "#8c6516", "#c48d1e", "#eab62c", "#ffe58a"])
+#: Water named on the maps, by longitude and latitude.
+WATER = (("Tokyo Bay", 139.83, 35.47), ("Sagami Bay", 139.33, 35.16), ("Pacific Ocean", 140.55, 35.02))
+STROKE = [patheffects.withStroke(linewidth=2.6, foreground=DISH)]
 
 
 class MapFrame:
@@ -65,6 +74,7 @@ class MapFrame:
 
     def __init__(self, cities: np.ndarray, coast: Path) -> None:
         self.geo = fit(cities)
+        self.raw_cities = cities
         self.cities = self.project(cities)
         self.coast = [plane(piece) for piece in coastline(coast)]
 
@@ -74,28 +84,38 @@ class MapFrame:
 
 
 def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray,
-         title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0, names: bool = True) -> None:
+         title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0, names: bool = True,
+         geography: bool = True) -> None:
     """
-    Draw one network on the map: coastline, tubes by radius, then the cities.
+    Draw one network on the map: coastline and water names, tubes by thickness, then the cities.
 
     Parameters
     ----------
     points : array of float
         The network's points in the paper's drawing coordinates.
     conductivity : array of float
-        Each tube's conductivity; drawn width is ``(conductivity / full) ** 0.25``.
+        Each tube's conductivity; its drawn radius is ``(conductivity / full) ** 0.25``, which sets both the
+        line's width and its colour.
     full : float
-        The conductivity drawn at full width.
+        The conductivity drawn thickest.
+    geography : bool
+        Name the water and draw a 50 km scale bar.
     """
     ax.set_facecolor(DISH)
     for piece in frame.coast:
         ax.plot(piece[:, 0], piece[:, 1], color=COAST, linewidth=0.8, zorder=1)
+    if geography:
+        for name, lon, lat in WATER:
+            where = plane(np.array([[lon, lat]]))[0]
+            ax.text(where[0], where[1], name, color=WATER_LABEL, fontsize=7.5, style="italic", ha="center",
+                    va="center", zorder=1)
     radius = (np.clip(conductivity, 0.0, full) / full) ** 0.25
     shown = radius > 0.12
     projected = frame.project(points)
     segments = np.stack([projected[edges[shown, 0]], projected[edges[shown, 1]]], axis=1)
-    ax.add_collection(LineCollection(list(segments), linewidths=0.2 + scale * radius[shown], colors=TUBE,
-                                     alpha=0.95, capstyle="round", zorder=2))
+    order = np.argsort(radius[shown])
+    ax.add_collection(LineCollection([segments[i] for i in order], linewidths=0.3 + scale * radius[shown][order],
+                                     colors=THICKNESS_COLOURS(radius[shown][order]), capstyle="round", zorder=2))
     c = frame.cities
     sizes = np.full(len(c), 30.0)
     sizes[TOKYO] = 95.0
@@ -103,11 +123,17 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
     if names:
         for i in NAMED:
             ax.annotate(ANCHORS[i][0], (c[i, 0], c[i, 1]), textcoords="offset points", xytext=(5, 4),
-                        color=INK, fontsize=7.5, zorder=4,
-                        path_effects=[patheffects.withStroke(linewidth=2.6, foreground=DISH)])
+                        color=INK, fontsize=7.5, zorder=4, path_effects=STROKE)
     pad = 0.07
-    ax.set_xlim(c[:, 0].min() - pad, c[:, 0].max() + pad * 2.2)
-    ax.set_ylim(c[:, 1].min() - pad, c[:, 1].max() + pad)
+    x0, x1 = c[:, 0].min() - pad, c[:, 0].max() + pad * 2.2
+    y0, y1 = c[:, 1].min() - pad, c[:, 1].max() + pad
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    if geography:
+        bar = 50.0 / 111.2
+        bx, by = x0 + 0.03, y0 + 0.035
+        ax.plot([bx, bx + bar], [by, by], color=INK, linewidth=1.6, solid_capstyle="butt", zorder=4)
+        ax.text(bx + bar / 2, by + 0.02, "50 km", color=INK, fontsize=7.5, ha="center", va="bottom", zorder=4)
     ax.set_aspect("equal")
     ax.set_xticks([])
     ax.set_yticks([])
@@ -119,40 +145,79 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
         ax.text(0.0, -0.02, note, transform=ax.transAxes, color=MUTED, fontsize=8.5, va="top")
 
 
-def thickness_key(fig: Any, x: float, y: float, scale: float) -> None:
-    """Draw a one-row key under the map: what a thick, a thinner and a fading tube look like."""
-    for k, (radius, label) in enumerate(((1.0, "thickest tube"), (0.5, "half its radius, 1/16 of its flow"),
-                                         (0.25, "nearly gone"))):
-        xx = x + k * 0.31
-        fig.add_artist(Line2D([xx, xx + 0.04], [y, y], color=TUBE, linewidth=0.2 + scale * radius,
-                              solid_capstyle="round", transform=fig.transFigure))
-        fig.text(xx + 0.05, y, label, color=MUTED, fontsize=8, va="center")
+def how_to_read(fig: Any, left: float, bottom: float, width: float, scale: float) -> None:
+    """
+    Draw the key under the map: what a dot is, what a line is, and a bar from thin to thick tubes.
+
+    The bar samples the same colours and widths the map uses, so the key reads the map directly.
+    """
+    fig.text(left, bottom + 0.052, "How to read this map", color=INK, fontsize=9, fontweight="bold", va="center")
+    fig.add_artist(Line2D([left + 0.006], [bottom + 0.026], marker="o", markersize=5.5, color=CITY,
+                          markeredgecolor=DISH, linestyle="none", transform=fig.transFigure))
+    fig.text(left + 0.02, bottom + 0.026, "a city with food (Tokyo is the large dot)", color=MUTED, fontsize=8,
+             va="center")
+    bar_left, bar_width = left + 0.48, width - 0.48
+    steps = 24
+    for k in range(steps):
+        r = 0.25 + 0.75 * k / (steps - 1)
+        x = bar_left + bar_width * k / steps
+        fig.add_artist(Line2D([x, x + bar_width / steps], [bottom + 0.026, bottom + 0.026],
+                              color=THICKNESS_COLOURS(r), linewidth=0.3 + scale * r, solid_capstyle="butt",
+                              transform=fig.transFigure))
+    fig.text(bar_left, bottom + 0.004, "thin tube, about to vanish", color=MUTED, fontsize=7.5, va="center")
+    fig.text(bar_left + bar_width, bottom + 0.004, "thick, busy tube", color=MUTED, fontsize=7.5, va="center",
+             ha="right")
+    fig.text(bar_left, bottom + 0.052, "a tube carrying food between cities", color=MUTED, fontsize=8,
+             va="center")
 
 
-def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path, fps: int = 15,
-              hold: int = 45) -> None:
-    """Render every frame of a run on the map and join them into an MP4."""
+def frame_counts(frame: MapFrame, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray,
+                 full: float, mst_length: float) -> tuple[int, float]:
+    """Return how many tubes are visible and their total length as a multiple of the shortest network."""
+    radius = (np.clip(conductivity, 0.0, full) / full) ** 0.25
+    shown = radius > 0.12
+    lengths = np.linalg.norm(points[edges[shown, 0]] - points[edges[shown, 1]], axis=1)
+    return int(shown.sum()), float(lengths.sum() / mst_length)
+
+
+def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path, subtitle: str = "",
+              fps: int = 15, hold: int = 45) -> None:
+    """
+    Render every frame of a run on the map, with an explanation a stranger can follow, and join them into an MP4.
+
+    Each frame carries a headline, one sentence on what is happening, live counts (the round or time, the tubes
+    left, and their total length against the shortest network linking every city), the map with its water named
+    and a scale bar, and a key.
+    """
     graphs = np.load(step2 / "graphs.npz")
     mesh = "mesh" in frames_file.name
     points = graphs["mesh_points"] if mesh else graphs["cities"]
     edges = graphs["mesh_edges"] if mesh else graphs["city_edges"]
     frame = MapFrame(graphs["cities"], coast)
+    mst_length = city_network(graphs["cities"], mst_pairs(graphs["cities"])).total_length()
     data = np.load(frames_file)
     frames, times = data["frames"].astype(np.float64), data["t"]
     rounds = "rounds" in frames_file.name
     full = float(frames[-1].max())
+    total = len(edges)
+    unit = "tubes" if not mesh else "tubes of the starting mesh"
     work = Path(tempfile.mkdtemp())
     try:
         for k, (d, t) in enumerate(zip(frames, times, strict=True)):
-            fig = plt.figure(figsize=(7.2, 8.1), dpi=150, facecolor=DISH)
-            ax = fig.add_axes((0.03, 0.11, 0.94, 0.77))
-            clock = f"round {int(t)} of {len(times) - 1}" if rounds else f"t = {t:,.0f}"
+            fig = plt.figure(figsize=(7.2, 8.8), dpi=150, facecolor=DISH)
+            ax = fig.add_axes((0.03, 0.135, 0.94, 0.69))
             draw(ax, frame, points, edges, d, full=full)
-            fig.text(0.05, 0.955, title, color=INK, fontsize=13, va="top")
-            fig.text(0.05, 0.915, clock, color=MUTED, fontsize=11, va="top")
-            thickness_key(fig, 0.05, 0.075, 3.2)
-            fig.text(0.05, 0.025, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 "
-                     "recognised cities. Coastline: Natural Earth.", color=MUTED, fontsize=7.5, va="bottom")
+            alive, ratio = frame_counts(frame, points, edges, d, full, mst_length)
+            clock = f"Round {int(t)} of {len(times) - 1}" if rounds else f"Time {t:,.0f}"
+            fig.text(0.05, 0.965, title, color=INK, fontsize=13.5, fontweight="bold", va="top")
+            if subtitle:
+                fig.text(0.05, 0.928, subtitle, color=MUTED, fontsize=9, va="top", wrap=True)
+            fig.text(0.05, 0.858, f"{clock}   ·   {alive} of {total} {unit} left   ·   total length "
+                     f"{ratio:.1f} × the shortest network that links every city", color=INK, fontsize=9,
+                     va="center")
+            how_to_read(fig, 0.05, 0.05, 0.9, 3.2)
+            fig.text(0.05, 0.015, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 "
+                     "recognised cities. Coastline: Natural Earth.", color=MUTED, fontsize=6.8, va="bottom")
             fig.savefig(work / f"f{k:05d}.png", facecolor=DISH)
             plt.close(fig)
         last = len(frames) - 1
@@ -268,6 +333,7 @@ def main() -> int:
     t.add_argument("out", type=Path)
     t.add_argument("--title", default="")
     t.add_argument("--coast", type=Path, required=True)
+    t.add_argument("--subtitle", default="")
     c = sub.add_parser("compare")
     c.add_argument("step1", type=Path)
     c.add_argument("step2", type=Path)
@@ -278,7 +344,7 @@ def main() -> int:
     b.add_argument("out", type=Path)
     args = parser.parse_args()
     if args.command == "timelapse":
-        timelapse(args.step2, args.frames, args.out, args.title, args.coast)
+        timelapse(args.step2, args.frames, args.out, args.title, args.coast, args.subtitle)
     elif args.command == "compare":
         compare(args.step1, args.step2, args.out, args.coast)
     else:
