@@ -81,6 +81,11 @@ class Colony:
         The most rounds played.
     still_rounds : int
         Rounds without any change that end the run early.
+    shift_round : int or None
+        The round at whose start the food moves: the source and sink weights become ``shift_weights``. The cities
+        are not told; they see only the flows change.
+    shift_weights : list of float or None
+        Each city's food weight after the shift.
     """
 
     view: str
@@ -88,6 +93,8 @@ class Colony:
     cut_round: int | None = None
     rounds: int = 30
     still_rounds: int = 3
+    shift_round: int | None = None
+    shift_weights: list[float] | None = None
 
 
 @dataclass
@@ -154,6 +161,10 @@ class AIRounds:
     def play_round(self, round_: int) -> dict[str, Any]:
         """Play one round and set the tubes from the cities' choices."""
         record: dict[str, Any] = {"round": round_}
+        if self.colony.shift_round == round_ and self.colony.shift_weights is not None:
+            w = np.asarray(self.colony.shift_weights, dtype=np.float64)
+            self.net.weights = w / w.sum()
+            record["food_shift"] = True
         if self.colony.cut_round == round_:
             living = np.flatnonzero(self.alive)
             thickest = int(living[np.argmax(self.net.conductivity[living])])
@@ -214,10 +225,28 @@ class AIRounds:
                 if on_round is not None:
                     on_round(record)
                 still = still + 1 if record["tubes_changed"] == 0 and "cut" not in record else 0
-                past_cut = self.colony.cut_round is None or r > self.colony.cut_round
+                past_cut = ((self.colony.cut_round is None or r > self.colony.cut_round)
+                            and (self.colony.shift_round is None or r > self.colony.shift_round))
                 if still >= self.colony.still_rounds and past_cut and r < last:
                     result.stopped = "settled"
                     break
         finally:
             self.pool.shutdown(wait=True)
         return result
+
+
+def network_cost(net: TeroNetwork, alive: np.ndarray, length_km: np.ndarray, price: float) -> dict[str, float]:
+    """
+    Return the network's total material, pumping work and their sum, under the food weights now in force.
+
+    This is the cost every city is asked to keep low. A network that leaves a city cut off has no finite work for
+    the trips that city takes part in; the caller checks connection separately.
+    """
+    keep = net.conductivity.copy()
+    net.conductivity = np.where(alive, keep, 0.0)
+    _, _, square = net.expected_all()
+    net.conductivity = keep
+    material, work = tube_costs(np.where(alive, keep, 0.0), length_km, square, price)
+    return {"material": round(float(material.sum()), 4), "work": round(float(work.sum()), 4),
+            "total": round(float(material.sum() + work.sum()), 4)}
+

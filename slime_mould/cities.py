@@ -79,11 +79,33 @@ as low as possible.
 Answer exactly in the form asked."""
 
 
-def system_prompt(view: str) -> str:
-    """Return what every city of a colony is told once."""
+GOALS = ("default", "tolerant")
+TOLERANT_FRAMED = ("The network must also keep every city reachable if any single tube fails.")
+TOLERANT_ABSTRACT = ("The network must also keep every node reachable if any single link fails.")
+
+
+def system_prompt(view: str, goal: str = "default") -> str:
+    """
+    Return what every city of a colony is told once.
+
+    Parameters
+    ----------
+    view : str
+        What a city sees; ``ablation`` uses the abstract words.
+    goal : str
+        ``default``, or ``tolerant``: the network must also keep every city reachable if any single tube fails, a
+        goal no one tube's costs show.
+    """
     if view not in VIEWS:
         raise ValueError(f"unknown view {view!r}; use one of {VIEWS}")
-    return ABSTRACT if view == "ablation" else FRAMED
+    if goal not in GOALS:
+        raise ValueError(f"unknown goal {goal!r}; use one of {GOALS}")
+    text = ABSTRACT if view == "ablation" else FRAMED
+    if goal == "tolerant":
+        anchor = "as low as possible."
+        extra = TOLERANT_ABSTRACT if view == "ablation" else TOLERANT_FRAMED
+        text = text.replace(anchor, f"{anchor} {extra}", 1)
+    return text
 
 
 @dataclass(frozen=True)
@@ -218,6 +240,29 @@ class ScriptedCity:
         return CityDecision(out)
 
 
+class MixedCities:
+    """
+    Some cities decided by one decider (an AI), the rest by another (the stand-in): the mixed colony.
+
+    Parameters
+    ----------
+    ai, rule : Any
+        The two deciders.
+    ai_cities : set of int
+        The cities the first decides for.
+    """
+
+    def __init__(self, ai: Any, rule: Any, ai_cities: set[int]) -> None:
+        self.ai, self.rule, self.ai_cities = ai, rule, ai_cities
+
+    def decide(self, prompt: str, view: str, city: int, own: list[Link], tubes: dict[Link, TubeReading],
+               lengths: dict[Link, float], round_: int) -> CityDecision:
+        """Send the city to its decider."""
+        chosen = self.ai if city in self.ai_cities else self.rule
+        decision: CityDecision = chosen.decide(prompt, view, city, own, tubes, lengths, round_)
+        return decision
+
+
 class BudgetSpent(RuntimeError):
     """The stop line is reached; no call was sent."""
 
@@ -303,11 +348,11 @@ class ModelCity:
     """
 
     def __init__(self, client: Any, model: str, view: str, budget: Budget, prices: tuple[float, float],
-                 max_tokens: int = MAX_TOKENS, thinking: str = "default") -> None:
+                 max_tokens: int = MAX_TOKENS, thinking: str = "default", goal: str = "default") -> None:
         if thinking not in ("default", "disabled"):
             raise ValueError(f"unknown thinking setting {thinking!r}; use default or disabled")
         self.client, self.model, self.view, self.budget, self.prices = client, model, view, budget, prices
-        self.system, self.max_tokens, self.thinking = system_prompt(view), max_tokens, thinking
+        self.system, self.max_tokens, self.thinking = system_prompt(view, goal), max_tokens, thinking
         self.records: list[dict[str, Any]] = []
         self._lock = threading.Lock()
 
@@ -316,18 +361,22 @@ class ModelCity:
         return price_usd(self.prices, {"cache_write_tokens": math.ceil((len(self.system) + len(prompt)) / 2),
                                        "output_tokens": self.max_tokens})
 
-    def decide(self, prompt: str, view: str, city: int, own: list[Link], tubes: dict[Link, TubeReading],
-               lengths: dict[Link, float], round_: int) -> CityDecision:
-        """Ask the model for the city's tube thicknesses this round."""
+    def ask(self, prompt: str, row: dict[str, Any]) -> str | None:
+        """
+        Send one prompt and return the answer's text, or None when the call failed; ``row`` gets the record.
+
+        A call refused for a rate limit or an overloaded service is retried (such refusals are not billed); a call
+        that may have been billed and got no reply keeps its reservation.
+        """
         import anthropic
 
         held = self.worst_case_usd(prompt)
         self.budget.reserve(held)
-        row: dict[str, Any] = {"at": round(time.time(), 3), "city": city, "round": round_, "asked": prompt}
         begun = time.perf_counter()
-        request = {"model": self.model, "max_tokens": self.max_tokens,
-                   "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
-                   "messages": [{"role": "user", "content": prompt}]}
+        request: dict[str, Any] = {
+            "model": self.model, "max_tokens": self.max_tokens,
+            "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
+            "messages": [{"role": "user", "content": prompt}]}
         if self.thinking == "disabled":
             request["thinking"] = {"type": "disabled"}
         reply = None
@@ -349,11 +398,11 @@ class ModelCity:
                 else:
                     self.budget.forfeit(held)
                 row.update({"ok": False, "error": f"{type(error).__name__} {status}"})
-                return self._keep(CityDecision({}, [f"call failed: {status}"], row))
+                return None
             except anthropic.APIConnectionError as error:
                 self.budget.forfeit(held)
                 row.update({"ok": False, "error": f"no connection: {error}"})
-                return self._keep(CityDecision({}, ["call failed: no connection"], row))
+                return None
         assert reply is not None
         usage = {"input_tokens": int(reply.usage.input_tokens),
                  "cache_write_tokens": int(getattr(reply.usage, "cache_creation_input_tokens", 0) or 0),
@@ -362,14 +411,24 @@ class ModelCity:
         usd = price_usd(self.prices, usage)
         self.budget.settle(held, usd, usage)
         text = "".join(b.text for b in reply.content if getattr(b, "type", "") == "text")
-        chosen, problems = parse_choices(text, city, own, view)
-        if getattr(reply, "stop_reason", None) == "refusal":
-            chosen, problems = {}, ["refused"]
-        if getattr(reply, "stop_reason", None) == "max_tokens" and not chosen:
-            problems = ["answer cut off at the token cap before any choice", *problems]
-        row.update({"ok": not problems, "answer": text, "chosen": {f"{a}-{b}": v for (a, b), v in chosen.items()},
-                    "problems": problems, **usage, "usd": usd, "stop_reason": getattr(reply, "stop_reason", None),
+        row.update({"answer": text, **usage, "usd": usd, "stop_reason": getattr(reply, "stop_reason", None),
                     "ms": round((time.perf_counter() - begun) * 1000, 1)})
+        return text
+
+    def decide(self, prompt: str, view: str, city: int, own: list[Link], tubes: dict[Link, TubeReading],
+               lengths: dict[Link, float], round_: int) -> CityDecision:
+        """Ask the model for the city's tube thicknesses this round."""
+        row: dict[str, Any] = {"at": round(time.time(), 3), "city": city, "round": round_, "asked": prompt}
+        text = self.ask(prompt, row)
+        if text is None:
+            return self._keep(CityDecision({}, [f"call failed: {row.get('error')}"], row))
+        chosen, problems = parse_choices(text, city, own, view)
+        if row.get("stop_reason") == "refusal":
+            chosen, problems = {}, ["refused"]
+        if row.get("stop_reason") == "max_tokens" and not chosen:
+            problems = ["answer cut off at the token cap before any choice", *problems]
+        row.update({"ok": not problems, "chosen": {f"{a}-{b}": v for (a, b), v in chosen.items()},
+                    "problems": problems})
         return self._keep(CityDecision(chosen, problems, row))
 
     def _keep(self, decision: CityDecision) -> CityDecision:

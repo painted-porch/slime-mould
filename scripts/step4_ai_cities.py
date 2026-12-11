@@ -35,10 +35,20 @@ import numpy as np
 from marcus_toolkit import seed, server
 from marcus_toolkit.client import MarcusMCPClient
 
-from slime_mould.ai_rounds import AIRounds, Colony, material_price, tube_costs
+from slime_mould.ai_rounds import AIRounds, Colony, material_price, network_cost, tube_costs
 from slime_mould.board import Link, LinkBoard, TubeReading
-from slime_mould.cities import VIEWS, Budget, ModelCity, ScriptedCity, city_prompt, provider_client
+from slime_mould.cities import (
+    GOALS,
+    VIEWS,
+    Budget,
+    MixedCities,
+    ModelCity,
+    ScriptedCity,
+    city_prompt,
+    provider_client,
+)
 from slime_mould.geo import KM_PER_DEGREE, Land, fit, plane
+from slime_mould.memory_kernel import MemoryKernel
 from slime_mould.mesh import land_links
 from slime_mould.networks import Network, score
 from slime_mould.tero import TeroNetwork, TeroParams
@@ -122,6 +132,28 @@ def smoke(args: argparse.Namespace, cities: np.ndarray, links: list[Link], lengt
     return 0
 
 
+def in_memory(args: argparse.Namespace, cities: np.ndarray, links: list[Link], lengths: dict[Link, float],
+              decider: Any, colony: Colony) -> int:
+    """Play a free colony on a board kept in memory, through the same round code, and write its results."""
+    kernel = MemoryKernel()
+    world = kernel.board("world", "world")
+    boards = [kernel.board(f"city-{c:02d}", "city") for c in range(len(cities))]
+    net = network(cities, links)
+    rounds = AIRounds(net, world, boards, decider, colony, lengths, np.random.default_rng([SEED, 99]), workers=4)
+    result = rounds.run()
+    np.savez_compressed(args.out / "frames-ai-rounds.npz", frames=np.array(result.frames, dtype=np.float16),
+                        t=np.arange(len(result.frames)))
+    length_km = np.array([lengths[link] for link in links])
+    summary = {"brain": args.brain, "board": "memory", "view": args.view, "shuffled_flow": args.shuffled,
+               "cut_round": args.cut_round, "goal": args.goal, "shift_round": args.shift_round,
+               "material_price": rounds.price, "rounds_played": len(result.rounds), "stopped": result.stopped,
+               "cost": network_cost(net, rounds.alive, length_km, rounds.price),
+               "final": final_scores(net, rounds.alive, cities, links), "rounds": result.rounds}
+    (args.out / "results.json").write_text(json.dumps(summary, indent=1))
+    print(json.dumps({k: v for k, v in summary.items() if k != "rounds"}, indent=1))
+    return 0
+
+
 def stow_logs(checkout: Path, run_dir: Path, since: float) -> None:
     """Move every log file the kernel wrote into its checkout since a time into the run's folder."""
     source = checkout / "logs"
@@ -153,12 +185,23 @@ def main() -> int:
     parser.add_argument("--thinking", choices=("default", "disabled"), default="default")
     parser.add_argument("--checkout", type=Path)
     parser.add_argument("--server-python")
+    parser.add_argument("--goal", choices=GOALS, default="default")
+    parser.add_argument("--shift-round", type=int, default=None, help="the round at whose start the food moves")
+    parser.add_argument("--shift-to", type=int, default=28, help="the city the food moves to (28 is Takasaki)")
+    parser.add_argument("--shift-weight", type=float, default=20.0,
+                        help="the food weight that city takes; Tokyo drops to 1 (Tokyo's old weight was 7)")
+    parser.add_argument("--mixed", type=float, default=None,
+                        help="share of cities decided by the model; the rest by the stand-in")
+    parser.add_argument("--memory", action="store_true",
+                        help="play on a board kept in memory instead of a Marcus kernel (free baselines only)")
     args = parser.parse_args()
     cities, links, lengths = setup(args.step1, args.coast)
     if args.smoke:
         return smoke(args, cities, links, lengths)
-    if args.checkout is None or args.server_python is None:
-        raise SystemExit("a colony needs --checkout and --server-python")
+    if not args.memory and (args.checkout is None or args.server_python is None):
+        raise SystemExit("a colony needs --checkout and --server-python, or --memory")
+    if args.memory and args.brain == "model":
+        raise SystemExit("--memory is for free baselines; a model colony plays on a real kernel")
     prices = tuple(float(x) for x in args.prices.split(","))
     client = provider_client() if args.brain == "model" else None
     for key in [k for k in os.environ if k.endswith("_API_KEY")]:
@@ -166,8 +209,20 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=False)
     budget = Budget(args.cap_usd) if args.brain == "model" else None
     decider: Any = (ModelCity(client, args.model, args.view, budget, (prices[0], prices[1]), args.max_tokens,
-                              args.thinking) if budget is not None else ScriptedCity())
-    colony = Colony(args.view, shuffled_flow=args.shuffled, cut_round=args.cut_round, rounds=args.rounds)
+                              args.thinking, args.goal) if budget is not None else ScriptedCity())
+    ai_cities: list[int] = []
+    if args.mixed is not None:
+        pick = np.random.default_rng([SEED, 7]).permutation(len(cities))
+        ai_cities = sorted(int(c) for c in pick[: round(args.mixed * len(cities))])
+        decider = MixedCities(decider, ScriptedCity(), set(ai_cities))
+    shift_weights = None
+    if args.shift_round is not None:
+        shift_weights = [1.0] * len(cities)
+        shift_weights[args.shift_to] = args.shift_weight
+    colony = Colony(args.view, shuffled_flow=args.shuffled, cut_round=args.cut_round, rounds=args.rounds,
+                    shift_round=args.shift_round, shift_weights=shift_weights)
+    if args.memory:
+        return in_memory(args, cities, links, lengths, decider, colony)
     port = server.free_port()
     data_dir, config = args.out / "data", args.out / "config_marcus.json"
     server.write_config(config, port=port, project_name="slime-mould-ai", sqlite_db_path=data_dir / "kanban.db")
@@ -226,8 +281,12 @@ def main() -> int:
                         t=np.arange(len(result.frames)))
     code = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
                           cwd=Path(__file__).resolve().parent.parent).stdout.strip()
+    length_km = np.array([lengths[link] for link in links])
     summary = {"slime_mould": code, "brain": args.brain, "model": args.model if budget else None,
                "view": args.view, "shuffled_flow": args.shuffled, "cut_round": args.cut_round,
+               "goal": args.goal, "shift_round": args.shift_round, "shift_to": args.shift_to,
+               "shift_weight": args.shift_weight, "mixed_ai_cities": ai_cities,
+               "cost": network_cost(net, rounds.alive, length_km, rounds.price),
                "material_price": rounds.price, "max_tokens": args.max_tokens, "thinking": args.thinking,
                "rounds_played": len(result.rounds), "stopped": result.stopped,
                "bill": budget.summary() if budget else None, "board_calls": len(calls),
