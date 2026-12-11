@@ -23,7 +23,7 @@ The code reaches Marcus only through its public tools, by way of [marcus-toolkit
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | Sources: the city positions, the rail network, the measures | to do |
+| 1 | Sources: the city positions, the rail network, the measures | done: four networks read from the paper's figure; rail and slime mould scores match the paper |
 | 2 | Reproduce the slime mould's rule and its scores; test it in about 30 large rounds | to do |
 | 3 | Rule agents deciding through a Marcus board | to do |
 | 4 | AI agents | to do |
