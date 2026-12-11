@@ -118,3 +118,55 @@ def coastline(shapefile_path: Path, west: float = 138.4, east: float = 141.4, so
             if inside.any():
                 pieces.append(piece)
     return pieces
+
+
+class Land:
+    """
+    Which points of the paper's drawing lie on land, by Honshu's coastline.
+
+    The paper's arena was bounded by the coastline and lit over water, so the
+    slime mould could not grow across Tokyo Bay. Honshu's coastline in Natural
+    Earth's 10 m data is one closed ring; a point is on land when it lies inside
+    it. Cities sit on the coast, and the fitted positions miss their stations
+    by up to about 4 km, so any point within ``city_margin_km`` of a city also
+    counts as land.
+
+    Parameters
+    ----------
+    shapefile_path : Path
+        Natural Earth's ``ne_10m_coastline.shp``.
+    geo : GeoFit
+        The drawing's placement on the map.
+    cities : array of float
+        The cities in drawing coordinates.
+    city_margin_km : float
+        The distance from a city within which a point counts as land.
+    """
+
+    def __init__(self, shapefile_path: Path, geo: GeoFit, cities: NDArray[np.float64],
+                 city_margin_km: float = 5.0) -> None:
+        import shapefile
+        from matplotlib.path import Path as Outline
+
+        rings = [np.array(s.points) for s in shapefile.Reader(str(shapefile_path)).shapes()
+                 if s.bbox[0] < 139.7 < s.bbox[2] and s.bbox[1] < 35.7 < s.bbox[3]]
+        closed = [r for r in rings if np.allclose(r[0], r[-1])]
+        if len(closed) != 1:
+            raise ValueError(f"expected Honshu's coastline as one closed ring around Tokyo, found {len(closed)}")
+        self.outline = Outline(closed[0])
+        self.geo = geo
+        self.city_plane = plane(geo.lonlat(cities))
+        self.margin = city_margin_km / KM_PER_DEGREE
+
+    def on_land(self, points: NDArray[np.float64]) -> NDArray[np.bool_]:
+        """Return, for each point in drawing coordinates, whether it is on land or close to a city."""
+        lonlat = self.geo.lonlat(points)
+        inside = self.outline.contains_points(lonlat)
+        near = np.linalg.norm(plane(lonlat)[:, None, :] - self.city_plane[None, :, :], axis=2).min(axis=1)
+        out: NDArray[np.bool_] = inside | (near <= self.margin)
+        return out
+
+    def link_on_land(self, a: NDArray[np.float64], b: NDArray[np.float64], samples: int = 24) -> bool:
+        """Return whether the straight tube between two points stays on land all the way."""
+        t = np.linspace(0.0, 1.0, samples + 2)[1:-1, None]
+        return bool(self.on_land(a[None, :] * (1 - t) + b[None, :] * t).all())

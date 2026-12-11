@@ -3,7 +3,7 @@ name = "slime-mould"
 version = "0.1.0"
 description = "A slime mould growing a transport network (Tero et al. 2010), rebuilt on a Marcus board"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy"]
+dependencies = ["numpy", "scipy", "matplotlib", "pyshp"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "mypy"]

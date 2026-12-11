@@ -24,9 +24,13 @@ Three parts, all free:
 Tokyo (city 15, the most connected stop on the rail map, at the region's
 centre) counts as seven food sources, as in the paper; one seed throughout.
 
+With ``--coast``, the dish is cut to the land, as the paper's arena was: the
+mesh's points fall only on land, and tubes (mesh or city-to-city) that cross
+water are left out.
+
 Usage
 -----
-    .venv/bin/python scripts/step2_rule.py STEP1_DIR OUT_DIR
+    .venv/bin/python scripts/step2_rule.py STEP1_DIR OUT_DIR [--coast COAST.shp]
 """
 
 from __future__ import annotations
@@ -40,7 +44,8 @@ from typing import Any
 
 import numpy as np
 
-from slime_mould.mesh import random_mesh
+from slime_mould.geo import Land, fit
+from slime_mould.mesh import land_links, random_mesh
 from slime_mould.networks import delaunay_pairs, score
 from slime_mould.tero import TeroNetwork, TeroParams
 
@@ -88,12 +93,15 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("step1", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--coast", type=Path, default=None,
+                        help="cut the dish to the land by this coastline (Natural Earth ne_10m_coastline.shp)")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     cities = np.array(json.loads((args.step1 / "networks.json").read_text())["cities"])
     weights = [TOKYO_WEIGHT if i == TOKYO else 1.0 for i in range(len(cities))]
-    mesh_points, mesh_edges = random_mesh(cities, MESH_POINTS, np.random.default_rng(1))
-    city_edges = np.array(delaunay_pairs(cities), dtype=np.int64)
+    land = Land(args.coast, fit(cities), cities) if args.coast is not None else None
+    mesh_points, mesh_edges = random_mesh(cities, MESH_POINTS, np.random.default_rng(1), land)
+    city_edges = np.array(delaunay_pairs(cities) if land is None else land_links(cities, land), dtype=np.int64)
     graphs = {"mesh": (mesh_points, mesh_edges), "city-links": (cities, city_edges)}
     np.savez_compressed(args.out / "graphs.npz", mesh_points=mesh_points, mesh_edges=mesh_edges, cities=cities,
                         city_edges=city_edges)
@@ -146,7 +154,7 @@ def main() -> int:
     code = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
                           cwd=Path(__file__).resolve().parent.parent).stdout.strip()
     (args.out / "results.json").write_text(json.dumps(
-        {"slime_mould": code, "tokyo": TOKYO, "tokyo_weight": TOKYO_WEIGHT, "mesh_points": MESH_POINTS,
+        {"slime_mould": code, "dish": "open" if land is None else "land only", "tokyo": TOKYO, "tokyo_weight": TOKYO_WEIGHT, "mesh_points": MESH_POINTS,
          "threshold": THRESHOLD, "rows": rows}, indent=1))
     return 0
 
