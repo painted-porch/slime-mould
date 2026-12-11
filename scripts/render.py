@@ -174,6 +174,7 @@ def compare(step1: Path, step2: Path, out: Path, coast: Path) -> None:
     loaded = json.loads((step2 / "results.json").read_text())
     results = loaded["rows"]
     dish = "the land" if loaded.get("dish") == "land only" else "an open dish"
+    links = "city-to-city links over land" if loaded.get("dish") == "land only" else "city-to-city links"
     graphs = np.load(step2 / "graphs.npz")
     cities = graphs["cities"]
     frame = MapFrame(cities, coast)
@@ -195,8 +196,8 @@ def compare(step1: Path, step2: Path, out: Path, coast: Path) -> None:
              + "\nDrawn at one width: the paper gives no thicknesses.", scale=2.4, names=key == "D")
     panels = ((axes[0][2], "mesh", "steps", 1.15, 0.20, f"Rule on {dish}, rail-like setting"),
               (axes[1][0], "mesh", "steps", 1.80, 2.00, f"Rule on {dish}, typical setting"),
-              (axes[1][1], "city-links", "steps", 1.80, 2.00, "Rule on city-to-city links, 30,000 steps"),
-              (axes[1][2], "rounds", "rounds", 1.80, 2.00, "Rule on city-to-city links, 30 rounds"))
+              (axes[1][1], "city-links", "steps", 1.80, 2.00, f"Rule on {links}, 30,000 steps"),
+              (axes[1][2], "rounds", "rounds", 1.80, 2.00, f"Rule on {links}, 30 rounds"))
     for ax, kind, part, gamma, flow, title in panels:
         graph = "mesh" if kind == "mesh" else "city-links"
         r = row(part, graph, gamma, flow)
