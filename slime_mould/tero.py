@@ -142,14 +142,28 @@ class TeroNetwork:
         Over many small steps a tube settles to the mean of ``f(|Q|)``, not to ``f`` of the mean flow, since
         ``f`` is not linear; this is that mean, computed exactly.
         """
-        mean = np.zeros(len(self.edges))
+        return self.expected()[0]
+
+    def expected(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """
+        Return each tube's mean ``f(|Q|)`` and mean ``|Q|`` over every source-sink pair, weighted by its chance.
+
+        Returns
+        -------
+        tuple
+            The expected response (the growth signal) and the expected flow.
+        """
+        response = np.zeros(len(self.edges))
+        flow = np.zeros(len(self.edges))
         w = self.weights
         for a in range(len(self.food)):
             for b in range(a + 1, len(self.food)):
                 chance = w[a] * w[b] / (1 - w[a]) + w[b] * w[a] / (1 - w[b])
-                q = np.abs(self.flux(self.food[a], self.food[b])) ** self.params.gamma
-                mean += chance * q / (1.0 + q)
-        return mean
+                q = np.abs(self.flux(self.food[a], self.food[b]))
+                g = q ** self.params.gamma
+                response += chance * g / (1.0 + g)
+                flow += chance * q
+        return response, flow
 
     def round(self, dt: float) -> None:
         """
