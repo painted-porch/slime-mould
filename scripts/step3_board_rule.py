@@ -106,7 +106,10 @@ def main() -> int:
             client = MarcusMCPClient(srv.url, timeout=300)
             if not client.connect():
                 raise SystemExit(f"{agent} could not connect: {client.last_error}")
-            b = LinkBoard(client, seeded.project_id, log=lambda c, a=agent: calls.append({**c, "agent": a}))
+            def log(call: dict[str, Any]) -> None:
+                calls.append({**call, "agent": agent})
+
+            b = LinkBoard(client, seeded.project_id, log=log)
             b.register(agent, role)
             return b
 

@@ -9,6 +9,7 @@ Commands
 --------
     .venv/bin/python scripts/render.py timelapse STEP2_DIR FRAMES.npz OUT.mp4 --title "..."
     .venv/bin/python scripts/render.py compare STEP1_DIR STEP2_DIR OUT.png
+    .venv/bin/python scripts/render.py board-load STEP3_DIR OUT.png
 """
 
 from __future__ import annotations
@@ -148,8 +149,44 @@ def compare(step1: Path, step2: Path, out: Path) -> None:
     plt.close(fig)
 
 
+def board_load(step3: Path, out: Path) -> None:
+    """Chart how long a board read took, round by round, as marks piled up on the board."""
+    results = json.loads((step3 / "results.json").read_text())
+    rows = results["rows"]
+    rounds = [r["round"] for r in rows]
+    median = [r["read_ms_median"] for r in rows]
+    worst = [r["read_ms_max"] for r in rows]
+    marks = np.cumsum([r["world_marks"] + r["city_marks"] for r in rows])
+    fig, ax = plt.subplots(figsize=(8.0, 4.6), dpi=150, facecolor=DISH)
+    ax.set_facecolor(DISH)
+    ax.plot(rounds, median, color=TUBE, linewidth=2.0)
+    ax.plot(rounds, worst, color=TUBE, linewidth=1.0, alpha=0.45, linestyle="--")
+    ax.text(rounds[-1] + 0.4, median[-1], "half of reads were faster", color=TUBE, fontsize=8.5, va="center")
+    ax.text(rounds[-1] + 0.4, worst[-1], "slowest read", color=TUBE, alpha=0.7, fontsize=8.5, va="center")
+    ax.set_xlim(0.5, rounds[-1] + 8)
+    ax.set_ylim(0, max(worst) * 1.1)
+    ax.set_xlabel("Round", color=MUTED)
+    ax.set_ylabel("Milliseconds for one read of the board", color=MUTED)
+    ax.tick_params(colors=MUTED)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#3a4448")
+    ax.grid(axis="y", color="#3a4448", linewidth=0.6)
+    for k in (0, len(rows) // 2, len(rows) - 1):
+        ax.annotate(f"{marks[k]:,} marks", (rounds[k], median[k]), textcoords="offset points", xytext=(0, 12),
+                    color=MUTED, fontsize=8, ha="center")
+    fig.text(0.02, 0.97, "Reading the board slows as it fills", color=INK, fontsize=13, va="top")
+    fig.text(0.02, 0.91, f"{results['agents']} agents, {results['rounds']} rounds, one private Marcus kernel; "
+             "each read returns one round's marks.", color=MUTED, fontsize=9, va="top")
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.82, bottom=0.12)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, facecolor=DISH)
+    plt.close(fig)
+
+
 def main() -> int:
-    """Dispatch the two commands."""
+    """Dispatch the three commands."""
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     t = sub.add_parser("timelapse")
@@ -161,11 +198,16 @@ def main() -> int:
     c.add_argument("step1", type=Path)
     c.add_argument("step2", type=Path)
     c.add_argument("out", type=Path)
+    b = sub.add_parser("board-load")
+    b.add_argument("step3", type=Path)
+    b.add_argument("out", type=Path)
     args = parser.parse_args()
     if args.command == "timelapse":
         timelapse(args.step2, args.frames, args.out, args.title)
-    else:
+    elif args.command == "compare":
         compare(args.step1, args.step2, args.out)
+    else:
+        board_load(args.step3, args.out)
     return 0
 
 
