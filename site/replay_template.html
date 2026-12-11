@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slime Mould Replay</title>
+<style>
+:root {
+  --dish: #1d2326; --panel: #252c30; --tube: #f2c230; --city: #f4f1e8; --ink: #e8e4d8; --muted: #9aa3a6;
+  --rail: #8fd3ff; --line: #3a4448;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--dish); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 40px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 6px; }
+.lede { color: var(--muted); margin: 0 0 18px; max-width: 70ch; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+@media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+.stage { background: var(--panel); border-radius: 10px; padding: 12px; }
+canvas { width: 100%; height: auto; display: block; border-radius: 6px; background: var(--dish); }
+.clock { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; margin: 8px 2px 4px; }
+.controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+button { background: var(--line); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+button:hover { background: #4a5559; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--tube); outline-offset: 2px; }
+input[type=range] { flex: 1; min-width: 160px; accent-color: var(--tube); }
+select { background: var(--line); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 14px; max-width: 100%; }
+label.toggle { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); cursor: pointer; }
+aside { background: var(--panel); border-radius: 10px; padding: 14px 16px; }
+aside h2 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+aside p { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 500; }
+tr.current td { color: var(--tube); }
+.key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 10px; }
+.key span::before { content: ""; display: inline-block; width: 18px; height: 3px; margin-right: 6px; vertical-align: middle; background: var(--tube); }
+.key span.rail::before { background: var(--rail); height: 2px; }
+.key span.city::before { width: 8px; height: 8px; border-radius: 50%; background: var(--city); }
+footer { color: var(--muted); font-size: 13px; margin-top: 22px; max-width: 80ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>A slime mould's rule, connecting the cities around Tokyo</h1>
+  <p class="lede">Every tube starts thin and equal. Each step, one city pushes food-laden flow into the network and another draws it out; tubes that carry much flow thicken, the rest fade. Nobody plans the network. This replays the rule from Tero and colleagues' 2010 study on the 33 cities of their experiment.</p>
+  <div class="layout">
+    <div class="stage">
+      <canvas id="dish" width="1400" height="1400" aria-label="Map of the tube network as it develops"></canvas>
+      <div class="clock"><span id="clock"></span><span id="runname"></span></div>
+      <div class="controls">
+        <button id="play" type="button">Pause</button>
+        <input id="slider" type="range" min="0" value="0" aria-label="Time">
+        <select id="run" aria-label="Which run"></select>
+        <label class="toggle"><input id="rail" type="checkbox"> Show the rail network</label>
+      </div>
+      <div class="key"><span>tube, wider when thicker</span><span class="rail">Tokyo-area rail network</span><span class="city">city (Tokyo larger)</span></div>
+    </div>
+    <aside>
+      <h2>How the finished networks score</h2>
+      <p>Against the shortest network that links every city: cost and trip length as multiples of it, lower is better; tolerance is the chance every city stays connected after one link fails.</p>
+      <table id="scores"><thead><tr><th>Network</th><th>Cost</th><th>Trips</th><th>Tolerance</th></tr></thead><tbody></tbody></table>
+    </aside>
+  </div>
+  <footer>Cities and the rail network are read from Fig. 2 of Tero et al., "Rules for biologically inspired adaptive network design", Science 327 (2010) 439. The simulation is a reconstruction from the published equations, not the authors' code; the open dish has no coastline, so tubes can cross Tokyo Bay.</footer>
+</main>
+<script>
+const D = __DATA__;
+const canvas = document.getElementById("dish"), ctx = canvas.getContext("2d");
+const slider = document.getElementById("slider"), playBtn = document.getElementById("play");
+const runSel = document.getElementById("run"), railBox = document.getElementById("rail");
+const css = getComputedStyle(document.documentElement);
+const C = (n) => css.getPropertyValue(n).trim();
+let runIdx = 0, frame = 0, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches, last = 0;
+const xs = D.cities.map(c => c[0]), ys = D.cities.map(c => c[1]);
+const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+const pad = 0.05, W = canvas.width, H = canvas.height;
+const scale = Math.min(W * (1 - 2 * pad) / (maxX - minX), H * (1 - 2 * pad) / (maxY - minY));
+const ox = (W - scale * (maxX - minX)) / 2, oy = (H - scale * (maxY - minY)) / 2;
+const px = p => [ox + (p[0] - minX) * scale, oy + (p[1] - minY) * scale];
+function decode(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+D.runs.forEach((r, i) => { r.bytes = decode(r.frames); const o = document.createElement("option"); o.value = i; o.textContent = r.name; runSel.appendChild(o); });
+function draw() {
+  const r = D.runs[runIdx], g = D.graphs[r.graph], m = g.edges.length;
+  ctx.fillStyle = C("--dish"); ctx.fillRect(0, 0, W, H);
+  ctx.lineCap = "round"; ctx.strokeStyle = C("--tube");
+  for (let e = 0; e < m; e++) {
+    const v = r.bytes[frame * m + e] / 255;
+    if (v < 0.02) continue;
+    const a = px(g.points[g.edges[e][0]]), b = px(g.points[g.edges[e][1]]);
+    ctx.lineWidth = 0.8 + 9 * v; ctx.globalAlpha = 0.95;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (railBox.checked) {
+    ctx.strokeStyle = C("--rail"); ctx.lineWidth = 3; ctx.setLineDash([10, 8]);
+    for (const [a0, b0] of D.rail.links) { const a = px(D.rail.points[a0]), b = px(D.rail.points[b0]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    ctx.setLineDash([]);
+  }
+  D.cities.forEach((c, i) => { const p = px(c); ctx.beginPath(); ctx.arc(p[0], p[1], i === D.tokyo ? 15 : 8, 0, 2 * Math.PI); ctx.fillStyle = C("--city"); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C("--dish"); ctx.stroke(); });
+  document.getElementById("clock").textContent = r.rounds ? `round ${r.t[frame]} of ${r.t[r.t.length - 1]}` : `t = ${Math.round(r.t[frame]).toLocaleString()}`;
+  document.getElementById("runname").textContent = r.short;
+  slider.value = frame;
+}
+function setRun(i) {
+  runIdx = i; frame = 0; slider.max = D.runs[i].t.length - 1;
+  document.querySelectorAll("#scores tbody tr").forEach(tr => tr.classList.toggle("current", tr.dataset.run === String(i)));
+  draw();
+}
+const tb = document.querySelector("#scores tbody");
+for (const s of D.scores) {
+  const tr = document.createElement("tr"); if (s.run !== undefined) tr.dataset.run = s.run;
+  tr.innerHTML = `<td>${s.name}</td><td>${s.TL.toFixed(2)}</td><td>${s.MD.toFixed(2)}</td><td>${s.FT.toFixed(2)}</td>`;
+  tb.appendChild(tr);
+}
+runSel.addEventListener("change", () => setRun(+runSel.value));
+slider.addEventListener("input", () => { frame = +slider.value; draw(); });
+railBox.addEventListener("change", draw);
+playBtn.addEventListener("click", () => { playing = !playing; playBtn.textContent = playing ? "Pause" : "Play"; if (playing && frame >= D.runs[runIdx].t.length - 1) frame = 0; });
+playBtn.textContent = playing ? "Pause" : "Play";
+function tick(now) {
+  const r = D.runs[runIdx], step = r.rounds ? 450 : 55;
+  if (playing && now - last > step) {
+    last = now;
+    if (frame < r.t.length - 1) { frame++; draw(); } else { playing = false; playBtn.textContent = "Play"; }
+  }
+  requestAnimationFrame(tick);
+}
+setRun(0); requestAnimationFrame(tick);
+</script>
+</body>
+</html>
