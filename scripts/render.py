@@ -174,7 +174,7 @@ def board_load(step3: Path, out: Path) -> None:
         ax.spines[side].set_color("#3a4448")
     ax.grid(axis="y", color="#3a4448", linewidth=0.6)
     for k in (0, len(rows) // 2, len(rows) - 1):
-        ax.annotate(f"{marks[k]:,} marks", (rounds[k], median[k]), textcoords="offset points", xytext=(0, 12),
+        ax.annotate(f"{marks[k]:,} marks on the board", (rounds[k], worst[k]), textcoords="offset points", xytext=(0, 10),
                     color=MUTED, fontsize=8, ha="center")
     fig.text(0.02, 0.97, "Reading the board slows as it fills", color=INK, fontsize=13, va="top")
     fig.text(0.02, 0.91, f"{results['agents']} agents, {results['rounds']} rounds, one private Marcus kernel; "
