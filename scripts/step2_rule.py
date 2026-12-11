@@ -16,10 +16,10 @@ Three parts, all free:
 2. The rounds test: on the city links, 30 rounds in which every tube moves
    toward its exact expected response over all source-sink pairs, against
    30,000 small steps, at every setting.
-3. Frames for the time lapses: every 100 steps of two mesh runs (the paper's
+3. Frames for the time lapses: 300 frames, spaced evenly in log time, of two mesh runs (the paper's
    typical setting, gamma 1.80 and I0 2.00, and the rail-like one, gamma 1.15
-   and I0 0.20), every 100 steps of the same two on the city links, and every
-   round of the rounds runs.
+   and I0 0.20), the same for the two on the city links, and every round of
+   the rounds runs.
 
 Tokyo (city 15, the most connected stop on the rail map, at the region's
 centre) counts as seven food sources, as in the paper; one seed throughout.
@@ -59,7 +59,12 @@ PAPER: dict[tuple[float, float], tuple[float, float, float] | None] = {
     (1.80, 2.00): None}
 SHOWCASE = ((1.80, 2.00), (1.15, 0.20))
 STEPS = 30_000
-FRAME_EVERY = 100
+#: Steps at which a time-lapse frame is taken: 300 frames spaced evenly in log time, so the early thinning,
+#: where nearly all the change happens, gets most of them.
+FRAME_STEPS = sorted({int(x) for x in np.rint(np.geomspace(10, STEPS, 300))})
+#: The time lapse shows each tube's conductivity averaged over about this many recent steps: short enough to
+#: follow the thinning, long enough that a tube to an outlying city does not flicker between its uses.
+FRAME_MEMORY = 100
 ROUNDS = 30
 ROUND_DT = 20.0
 THRESHOLD = 1e-3
@@ -100,11 +105,15 @@ def main() -> int:
                               np.random.default_rng(2))
             showcase = (gamma, flow) in SHOWCASE
             frames, times = [], []
+            shown = net.conductivity.copy()
+            wanted = set(FRAME_STEPS)
             for k in range(1, STEPS + 1):
                 net.step()
-                if showcase and k % FRAME_EVERY == 0:
-                    frames.append(net.average.astype(np.float16))
-                    times.append(round(net.t, 1))
+                if showcase:
+                    shown += (net.conductivity - shown) / FRAME_MEMORY
+                    if k in wanted:
+                        frames.append(shown.astype(np.float16))
+                        times.append(round(net.t, 1))
             if showcase:
                 np.savez_compressed(args.out / f"frames-{graph}-g{gamma:.2f}-i{flow:.2f}.npz",
                                     frames=np.array(frames), t=np.array(times))

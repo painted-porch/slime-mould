@@ -38,17 +38,22 @@ FFMPEG = "/opt/homebrew/bin/ffmpeg"
 
 
 def draw(ax: Any, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray, cities: np.ndarray,
-         title: str = "", note: str = "", scale: float = 3.2) -> None:
-    """Draw one network on an axis: tubes by conductivity, then the cities."""
+         title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0) -> None:
+    """
+    Draw one network on an axis: tubes by conductivity, then the cities.
+
+    ``full`` is the conductivity drawn at full width; a fixed value keeps the widths comparable from frame to
+    frame, so tubes are seen to thin.
+    """
     ax.set_facecolor(DISH)
-    strength = np.sqrt(np.clip(conductivity, 0.0, None) / max(float(np.max(conductivity)), 1e-9))
+    strength = np.sqrt(np.clip(conductivity, 0.0, full) / full)
     shown = strength > 0.02
     segments = np.stack([points[edges[shown, 0]], points[edges[shown, 1]]], axis=1)
     ax.add_collection(LineCollection(list(segments), linewidths=0.3 + scale * strength[shown], colors=TUBE,
                                      alpha=0.95, capstyle="round"))
-    sizes = np.full(len(cities), 16.0)
-    sizes[TOKYO] = 60.0
-    ax.scatter(cities[:, 0], cities[:, 1], s=sizes, c=CITY, edgecolors=DISH, linewidths=0.6, zorder=3)
+    sizes = np.full(len(cities), 30.0)
+    sizes[TOKYO] = 95.0
+    ax.scatter(cities[:, 0], cities[:, 1], s=sizes, c=CITY, edgecolors=DISH, linewidths=1.0, zorder=3)
     pad = 3.0
     ax.set_xlim(cities[:, 0].min() - pad, cities[:, 0].max() + pad)
     ax.set_ylim(cities[:, 1].max() + pad, cities[:, 1].min() - pad)
@@ -79,7 +84,7 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, fps: int = 
             fig = plt.figure(figsize=(7.2, 8.1), dpi=150, facecolor=DISH)
             ax = fig.add_axes((0.04, 0.06, 0.92, 0.82))
             clock = f"round {int(t)} of {len(times) - 1}" if rounds else f"t = {t:,.0f}"
-            draw(ax, points, edges, d, cities)
+            draw(ax, points, edges, d, cities, full=float(frames[0].max()))
             fig.text(0.05, 0.955, title, color=INK, fontsize=13, va="top")
             fig.text(0.05, 0.915, clock, color=MUTED, fontsize=11, va="top")
             fig.text(0.05, 0.03, "Cities from Tero et al., Science 2010, Fig. 2. Tokyo is the large dot.",
