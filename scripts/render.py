@@ -200,7 +200,6 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
     rounds = "rounds" in frames_file.name
     full = float(frames[-1].max())
     total = len(edges)
-    unit = "tubes" if not mesh else "tubes of the starting mesh"
     work = Path(tempfile.mkdtemp())
     try:
         for k, (d, t) in enumerate(zip(frames, times, strict=True)):
@@ -212,9 +211,8 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
             fig.text(0.05, 0.965, title, color=INK, fontsize=13.5, fontweight="bold", va="top")
             if subtitle:
                 fig.text(0.05, 0.928, subtitle, color=MUTED, fontsize=9, va="top", wrap=True)
-            fig.text(0.05, 0.858, f"{clock}   ·   {alive} of {total} {unit} left   ·   total length "
-                     f"{ratio:.1f} × the shortest network that links every city", color=INK, fontsize=9,
-                     va="center")
+            fig.text(0.05, 0.858, f"{clock}   ·   {alive:,} of {total:,} tubes left   ·   total length {ratio:.1f} × "
+                     f"the shortest possible network", color=INK, fontsize=9, va="center")
             how_to_read(fig, 0.05, 0.05, 0.9, 3.2)
             fig.text(0.05, 0.015, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 "
                      "recognised cities. Coastline: Natural Earth.", color=MUTED, fontsize=6.8, va="bottom")
