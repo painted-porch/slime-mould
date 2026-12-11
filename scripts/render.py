@@ -164,6 +164,7 @@ def board_load(step3: Path, out: Path) -> None:
     ax.text(rounds[-1] + 0.4, median[-1], "half of reads were faster", color=TUBE, fontsize=8.5, va="center")
     ax.text(rounds[-1] + 0.4, worst[-1], "slowest read", color=TUBE, alpha=0.7, fontsize=8.5, va="center")
     ax.set_xlim(0.5, rounds[-1] + 8)
+    ax.set_xticks([1, *range(5, rounds[-1] + 1, 5)])
     ax.set_ylim(0, max(worst) * 1.1)
     ax.set_xlabel("Round", color=MUTED)
     ax.set_ylabel("Milliseconds for one read of the board", color=MUTED)
@@ -173,13 +174,13 @@ def board_load(step3: Path, out: Path) -> None:
     for side in ("left", "bottom"):
         ax.spines[side].set_color("#3a4448")
     ax.grid(axis="y", color="#3a4448", linewidth=0.6)
-    for k in (0, len(rows) // 2, len(rows) - 1):
-        ax.annotate(f"{marks[k]:,} marks on the board", (rounds[k], worst[k]), textcoords="offset points", xytext=(0, 10),
-                    color=MUTED, fontsize=8, ha="center")
     fig.text(0.02, 0.97, "Reading the board slows as it fills", color=INK, fontsize=13, va="top")
+    mid = len(rows) // 2
     fig.text(0.02, 0.91, f"{results['agents']} agents, {results['rounds']} rounds, one private Marcus kernel; "
              "each read returns one round's marks.", color=MUTED, fontsize=9, va="top")
-    fig.subplots_adjust(left=0.1, right=0.97, top=0.82, bottom=0.12)
+    fig.text(0.02, 0.865, f"Marks on the board: {marks[0]:,} after round {rounds[0]}, {marks[mid]:,} after round "
+             f"{rounds[mid]}, {marks[-1]:,} after round {rounds[-1]}.", color=MUTED, fontsize=9, va="top")
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.78, bottom=0.12)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, facecolor=DISH)
     plt.close(fig)
