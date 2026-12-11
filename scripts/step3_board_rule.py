@@ -17,7 +17,7 @@ board, and how read times grow as the board fills.
 Usage
 -----
     .venv/bin/python scripts/step3_board_rule.py STEP1_DIR OUT_DIR \\
-        --checkout ~/dev/marcus-worktrees/honeybee-kernel-pin \\
+        --checkout ~/dev/marcus-worktrees/kernel-v042 \\
         --server-python ~/opt/anaconda3/envs/pm-agent/bin/python3
 """
 
