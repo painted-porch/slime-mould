@@ -1,0 +1,33 @@
+# slime-mould
+
+A slime mould is a single cell that can grow to the size of a dinner plate.
+When it finds food in several places, it connects them with a network of tubes, thickening the tubes that carry the most and letting the rest fade.
+In a well-known experiment, food was placed at the positions of the cities around Tokyo, and the slime mould grew a network close to the real Tokyo rail network.
+This repository rebuilds that network-growing rule in a computer, then hands the choice of each tube's thickness to AI agents that coordinate only through a shared board, to see whether they build as good a network.
+
+## Where it comes from
+
+- Tero, Takagi, Saigusa, Ito, Bebber, Fricker, Yumiki, Kobayashi and Nakagaki, "Rules for biologically inspired adaptive network design", *Science* 327 (2010) 439-442, with its supporting online material: the Tokyo experiment, and the three measures a network is scored on (total length, travel efficiency, and how well it survives losing a link).
+- Tero, Kobayashi and Nakagaki, "A mathematical model for adaptive transport network in path finding by true slime mold", *Journal of Theoretical Biology* 244 (2007) 553-564: the flow and adaptation rule.
+
+No text, figures or code from these works are copied here.
+
+## How the AI agents coordinate
+
+The agents coordinate through [Marcus](https://github.com/painted-porch/marcus), an open-source coordination board for AI agents.
+A board here is a shared record that agents read and write; no agent sends a message to another.
+A tube's thickness is a mark on that link's subject on the board, and the flow it carries is posted there by the world.
+The code reaches Marcus only through its public tools, by way of [marcus-toolkit](https://github.com/painted-porch/marcus-toolkit).
+
+## Status
+
+| Step | What | State |
+| --- | --- | --- |
+| 1 | Sources: the city positions, the rail network, the measures | to do |
+| 2 | Reproduce the slime mould's rule and its scores; test it in about 30 large rounds | to do |
+| 3 | Rule agents deciding through a Marcus board | to do |
+| 4 | AI agents | to do |
+
+## Licence
+
+MIT, see `LICENSE`.
