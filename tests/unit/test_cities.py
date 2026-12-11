@@ -72,3 +72,17 @@ class TestScripted:
         """Thickness tracks flow."""
         d = ScriptedCity().decide("", "local", 3, [(3, 7), (3, 9)], TUBES, LENGTHS, 1)
         assert d.thickness[(3, 7)] > d.thickness[(3, 9)]
+
+
+class TestAnswerForm:
+    """Test suite for the answer form, after a smoke answer named its own city instead of the other end."""
+
+    def test_prompt_says_n_is_the_other_end(self) -> None:
+        """The form names the city at the other end of the tube."""
+        assert "where N is the city at the other end of the tube" in city_prompt("local", 3, 1, 30, TUBES, LENGTHS)
+
+    def test_to_city_lines_are_read(self) -> None:
+        """`to city N: T` lines are read like `city N: T`."""
+        found, problems = parse_choices("to city 7: 6\nto city 9: 0", 3, [(3, 7), (3, 9)], "local")
+        assert (found, problems) == ({(3, 7): 6.0, (3, 9): 0.0}, [])
+

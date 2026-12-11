@@ -129,7 +129,8 @@ def city_prompt(view: str, city: int, round_: int, rounds: int, tubes: dict[Link
         text += f"\n\nEvery living {w.tube} in the network ({w.place} pair, length, thickness, flow):\n" + "\n".join(everyone)
     final = " the thickness each should end with" if view == "voting" else " a thickness for each"
     text += (f"\n\nChoose{final}, from 0 to 10; 0 lets the {w.tube} die. Answer with one line per {w.tube}, "
-             f"in the form `{w.place} N: T`, then one line saying why.")
+             f"in the form `to {w.place} N: T`, where N is the {w.place} at the other end of the {w.tube}, "
+             f"then one line saying why.")
     return text
 
 
