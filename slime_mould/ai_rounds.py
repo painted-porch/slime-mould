@@ -1,0 +1,191 @@
+"""
+Rounds of AI cities on a Marcus board.
+
+Each round, in order:
+
+1. Optionally (the intervention), the world cuts the thickest living tube.
+2. The world works out every living tube's mean flow over all source-sink pairs from the current thicknesses and
+   posts each tube's thickness and flow on its subject. In the shuffled-flow null it posts the flows permuted
+   across the living tubes, so the board no longer tells a city about its own tubes.
+3. Every city reads the board once, is asked about its own tubes, and posts its chosen thickness for each. A tube
+   a city fails to answer for keeps its current thickness, and the miss is recorded.
+4. The world reads the board and sets each tube to the mean of its two cities' choices; a tube whose mean falls
+   below :data:`slime_mould.cities.DEAD_BELOW` dies for good.
+
+The run stops after the last round, or once no tube has changed for three rounds in a row. The voting colony
+plays one round with no flows shown and stops.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any, Protocol, TypeVar
+
+import numpy as np
+
+from slime_mould.board import BoardError, Link, LinkBoard, TubeReading
+from slime_mould.cities import DEAD_BELOW, BudgetSpent, CityDecision, city_prompt
+from slime_mould.tero import TeroNetwork
+
+T = TypeVar("T")
+
+
+class Decider(Protocol):
+    """What makes a city's decision (a model, or the scripted stand-in)."""
+
+    def decide(self, prompt: str, view: str, city: int, own: list[Link], tubes: dict[Link, TubeReading],
+               lengths: dict[Link, float], round_: int) -> CityDecision: ...
+
+
+@dataclass
+class Colony:
+    """
+    One colony's settings.
+
+    Attributes
+    ----------
+    view : str
+        What a city sees (see :mod:`slime_mould.cities`).
+    shuffled_flow : bool
+        The shuffled-flow null.
+    cut_round : int or None
+        The round at whose start the thickest living tube is cut.
+    rounds : int
+        The most rounds played.
+    still_rounds : int
+        Rounds without any change that end the run early.
+    """
+
+    view: str
+    shuffled_flow: bool = False
+    cut_round: int | None = None
+    rounds: int = 30
+    still_rounds: int = 3
+
+
+@dataclass
+class ColonyResult:
+    """What happened: one record per round, the thickness after each round, and why the run ended."""
+
+    rounds: list[dict[str, Any]] = field(default_factory=list)
+    frames: list[np.ndarray] = field(default_factory=list)
+    stopped: str = "rounds"
+
+
+class AIRounds:
+    """
+    A colony's rounds, with the world and every city on its own board session.
+
+    Parameters
+    ----------
+    net : TeroNetwork
+        The world's model (its conductivities are the thicknesses over 10; its flows are computed from them).
+    world : LinkBoard
+        The world's board session.
+    cities : sequence of LinkBoard
+        One board session per city.
+    decider : Decider
+        What decides for the cities.
+    colony : Colony
+        The colony's settings.
+    lengths : dict
+        Each tube's length in kilometres.
+    rng : numpy.random.Generator
+        The shuffles of the shuffled-flow null.
+    workers : int
+        Calls made at once.
+    """
+
+    def __init__(self, net: TeroNetwork, world: LinkBoard, cities: Sequence[LinkBoard], decider: Decider,
+                 colony: Colony, lengths: dict[Link, float], rng: np.random.Generator, workers: int = 16) -> None:
+        self.net, self.world, self.cities, self.decider, self.colony = net, world, cities, decider, colony
+        self.lengths, self.rng = lengths, rng
+        self.links: list[Link] = [(int(a), int(b)) for a, b in net.edges]
+        self.alive = np.ones(len(self.links), dtype=bool)
+        self.pool = ThreadPoolExecutor(max_workers=workers)
+
+    def _all(self, jobs: list[Callable[[], T]]) -> list[T]:
+        return list(self.pool.map(lambda job: job(), jobs))
+
+    def _city_turn(self, city: int, round_: int, since: str) -> CityDecision:
+        tubes = self.cities[city].read(since, round_)
+        own = sorted(link for link in tubes if city in link)
+        if not own:
+            return CityDecision({}, [], {"city": city, "round": round_, "skipped": "no living tubes"})
+        prompt = city_prompt(self.colony.view, city, round_, self.colony.rounds, tubes, self.lengths)
+        decision = self.decider.decide(prompt, self.colony.view, city, own, tubes, self.lengths, round_)
+        for link in own:
+            current = 10.0 * (tubes[link].conductivity or 0.0)
+            chosen = decision.thickness.get(link, current)
+            self.cities[city].post_city(f"city-{city:02d}", round_, city, link, chosen / 10.0)
+        return decision
+
+    def play_round(self, round_: int) -> dict[str, Any]:
+        """Play one round and set the tubes from the cities' choices."""
+        record: dict[str, Any] = {"round": round_}
+        if self.colony.cut_round == round_:
+            living = np.flatnonzero(self.alive)
+            thickest = int(living[np.argmax(self.net.conductivity[living])])
+            self.alive[thickest] = False
+            self.net.conductivity[thickest] = 0.0
+            record["cut"] = list(self.links[thickest])
+        since = self.world.mark_round()
+        _, flow = self.net.expected()
+        living = np.flatnonzero(self.alive)
+        shown = flow.copy()
+        if self.colony.shuffled_flow:
+            shown[living] = self.rng.permutation(flow[living])
+        self._all([partial(self.world.post_world, "world", round_, self.links[k], float(self.net.conductivity[k]),
+                           0.0, float(shown[k])) for k in living])
+        decisions = self._all([partial(self._city_turn, c, round_, since) for c in range(len(self.cities))])
+        tubes = self.world.read(since, round_)
+        before = self.net.conductivity.copy()
+        spread = 0.0
+        for k in living:
+            link = self.links[k]
+            reading = tubes.get(link)
+            if reading is None or set(reading.cities) != set(link):
+                raise BoardError(f"round {round_}: tube {link} lacks a choice from both its cities")
+            a, b = reading.cities[link[0]], reading.cities[link[1]]
+            spread = max(spread, abs(a - b) * 10.0)
+            value = (a + b) / 2.0
+            if 10.0 * value < DEAD_BELOW:
+                self.alive[k] = False
+                value = 0.0
+            self.net.conductivity[k] = value
+        self.net.average = self.net.conductivity.copy()
+        changed = int(np.sum(np.abs(self.net.conductivity - before) > 1e-12))
+        record.update({"living_before": len(living), "living_after": int(self.alive.sum()), "tubes_changed": changed,
+                       "largest_disagreement": round(spread, 2),
+                       "answers_with_problems": sum(bool(d.problems) for d in decisions),
+                       "problems": [p for d in decisions for p in d.problems][:20]})
+        return record
+
+    def run(self, on_round: Callable[[dict[str, Any]], None] | None = None) -> ColonyResult:
+        """Play the colony's rounds; the voting colony plays one."""
+        result = ColonyResult(frames=[self.net.conductivity.copy()])
+        still = 0
+        last = 1 if self.colony.view == "voting" else self.colony.rounds
+        result.stopped = "voting" if self.colony.view == "voting" else "rounds"
+        try:
+            for r in range(1, last + 1):
+                try:
+                    record = self.play_round(r)
+                except BudgetSpent:
+                    result.stopped = "budget"
+                    break
+                result.rounds.append(record)
+                result.frames.append(self.net.conductivity.copy())
+                if on_round is not None:
+                    on_round(record)
+                still = still + 1 if record["tubes_changed"] == 0 and "cut" not in record else 0
+                past_cut = self.colony.cut_round is None or r > self.colony.cut_round
+                if still >= self.colony.still_rounds and past_cut and r < last:
+                    result.stopped = "settled"
+                    break
+        finally:
+            self.pool.shutdown(wait=True)
+        return result
