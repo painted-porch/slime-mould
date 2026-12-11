@@ -72,7 +72,7 @@ def main() -> int:
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--prices", default="0.10,0.50")
     parser.add_argument("--cap-usd", type=float, default=0.50)
-    parser.add_argument("--max-tokens", type=int, default=8192)
+    parser.add_argument("--max-tokens", type=int, default=12000)
     parser.add_argument("--thinking", choices=("default", "disabled"), default="default")
     parser.add_argument("--goal", choices=GOALS, default="default")
     parser.add_argument("--shift-round", type=int, default=None)
