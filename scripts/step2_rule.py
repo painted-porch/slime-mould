@@ -6,7 +6,8 @@ Three parts, all free:
 1. The 17 distinct settings of the paper's Figs. S1 and S2 (gamma 1.80 with
    I0 from 0.20 to 3.00; I0 0.20 with gamma from 0.70 to 1.80; S1A and S2I
    share gamma 1.80 and I0 0.20, printed as 1.05, 0.00, 0.97 and 1.01, 0.00,
-   1.01, and the first is used here), each run for 30,000
+   1.01, and the first is used here), and the paper's typical setting of its
+   Fig. 4 (gamma 1.80, I0 2.00), each run for 30,000
    steps (t = 3,000 at dt = 0.1) on two starting networks: a fine random mesh
    over the cities' convex hull (600 extra points), as the paper used, and the
    88 links between neighbouring cities (their Delaunay triangulation), which
@@ -52,7 +53,10 @@ PAPER: dict[tuple[float, float], tuple[float, float, float] | None] = {
     (1.80, 1.40): (1.22, 0.63, 0.96), (1.80, 2.20): (1.39, 0.92, 0.87), (1.80, 3.00): (1.56, 0.97, 0.85),
     (0.70, 0.20): None, (1.15, 0.20): (1.68, 0.96, 0.83), (1.25, 0.20): (1.45, 0.92, 0.86),
     (1.35, 0.20): (1.32, 0.89, 0.90), (1.45, 0.20): (1.23, 0.75, 0.95), (1.55, 0.20): (1.16, 0.57, 0.96),
-    (1.65, 0.20): (1.05, 0.19, 1.00), (1.75, 0.20): (1.04, 0.18, 0.98)}
+    (1.65, 0.20): (1.05, 0.19, 1.00), (1.75, 0.20): (1.04, 0.18, 0.98),
+    # The paper's typical setting (its Fig. 4); no scores printed beside it, only, in the text, a
+    # benefit-to-cost ratio FT / TL_MST of about 0.7 at a transport efficiency of 0.85.
+    (1.80, 2.00): None}
 SHOWCASE = ((1.80, 2.00), (1.15, 0.20))
 STEPS = 30_000
 FRAME_EVERY = 100
