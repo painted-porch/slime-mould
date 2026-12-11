@@ -35,6 +35,32 @@ RUNS = (
 )
 
 
+def write_artifact(template: str, data: dict[str, Any], folder: Path) -> None:
+    """
+    Write the page as a Claude artifact: no skeleton tags (the host adds its own), the side gutter in the host's
+    safe-area form, and the run data beside the page as ``data.json``, fetched when the page starts.
+    """
+    page = template.replace("__DATA__", 'await (await fetch("data.json")).json()')
+    for tag in ("<!doctype html>\n", '<html lang="en">\n', "<head>\n", '<meta charset="utf-8">\n',
+                '<meta name="viewport" content="width=device-width, initial-scale=1">\n', "</head>\n", "<body>\n",
+                "</body>\n", "</html>\n"):
+        if tag not in page:
+            raise SystemExit(f"the template no longer holds {tag!r}; update write_artifact")
+        page = page.replace(tag, "", 1)
+    page = page.replace('<link rel="icon" href="data:,">\n',
+                        '<meta name="claude:viewport-fit-sides" content="cover">\n', 1)
+    old = "main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 40px; }"
+    if old not in page:
+        raise SystemExit("the template's main rule changed; update write_artifact")
+    page = page.replace(old, "main { max-width: 1120px; margin: 0 auto; padding-block: 24px 40px; "
+                             "padding-left: max(16px, env(safe-area-inset-left, 0px)); "
+                             "padding-right: max(16px, env(safe-area-inset-right, 0px)); }")
+    page = page.replace(":root {\n", ":root {\n  color-scheme: dark;\n", 1)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "page.html").write_text(page)
+    (folder / "data.json").write_text(json.dumps(data, separators=(",", ":")))
+
+
 def main() -> int:
     """Write the page."""
     parser = argparse.ArgumentParser()
@@ -42,6 +68,8 @@ def main() -> int:
     parser.add_argument("step2", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--coast", type=Path, required=True)
+    parser.add_argument("--artifact", type=Path, default=None,
+                        help="also write an artifact version here: the page without its skeleton tags, and data.json")
     parser.add_argument("--ai", type=Path, default=None,
                         help="a step 4 rerun folder; its local, shuffled and ablation colonies are added")
     args = parser.parse_args()
@@ -113,9 +141,12 @@ def main() -> int:
             else:
                 data["scores"].append({"name": name + ": a city cut off", "TL": None, "MD": None, "FT": None,
                                        "run": index})
-    page = (HERE / "replay_template.html").read_text().replace("__DATA__", json.dumps(data, separators=(",", ":")))
+    template = (HERE / "replay_template.html").read_text()
+    page = template.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(page)
+    if args.artifact is not None:
+        write_artifact(template, data, args.artifact)
     print(f"{args.out}: {len(page) / 1e6:.1f} MB")
     return 0
 
