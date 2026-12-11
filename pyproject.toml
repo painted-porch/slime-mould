@@ -9,6 +9,7 @@ dependencies = ["numpy", "scipy"]
 dev = ["pytest", "ruff", "mypy"]
 model = ["anthropic>=0.72"]
 extract = ["pymupdf"]
+maps = ["matplotlib", "pyshp"]
 
 [tool.setuptools]
 packages = ["slime_mould"]

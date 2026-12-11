@@ -1,14 +1,19 @@
 """
-Pictures and time lapses of the slime mould networks.
+Pictures and time lapses of the slime mould networks, on a real map of the Kanto region.
 
 Drawn in the look of the paper's photographs: yellow tubes on a dark dish,
-cities as pale dots, Tokyo larger. A tube's drawn width grows with the square
-root of its conductivity, so thin tubes stay visible while they fade.
+cities as pale dots, Tokyo larger, over the real coastline (Natural Earth,
+public domain). The paper's drawing is placed on the map by the fit in
+:mod:`slime_mould.geo`.
+
+A tube's drawn width follows its radius. Conductivity grows with the fourth
+power of a tube's radius (Hagen-Poiseuille flow), so the width is the fourth
+root of the conductivity, over the run's thickest surviving tube.
 
 Commands
 --------
-    .venv/bin/python scripts/render.py timelapse STEP2_DIR FRAMES.npz OUT.mp4 --title "..."
-    .venv/bin/python scripts/render.py compare STEP1_DIR STEP2_DIR OUT.png
+    .venv/bin/python scripts/render.py timelapse STEP2_DIR FRAMES.npz OUT.mp4 --coast COAST.shp --title "..."
+    .venv/bin/python scripts/render.py compare STEP1_DIR STEP2_DIR OUT.png --coast COAST.shp
     .venv/bin/python scripts/render.py board-load STEP3_DIR OUT.png
 """
 
@@ -27,8 +32,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib import patheffects
 from matplotlib.collections import LineCollection
+from matplotlib.lines import Line2D
 
+from slime_mould.geo import ANCHORS, coastline, fit, plane
 from slime_mould.networks import onto_cities
 
 DISH = "#1d2326"
@@ -36,30 +44,70 @@ TUBE = "#f2c230"
 CITY = "#f4f1e8"
 INK = "#e8e4d8"
 MUTED = "#9aa3a6"
+COAST = "#4f7486"
 TOKYO = 15
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
+#: Cities named on the maps: a few spread over the region.
+NAMED = (15, 0, 16, 7, 28, 24, 3, 12)
 
 
-def draw(ax: Any, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray, cities: np.ndarray,
-         title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0) -> None:
+class MapFrame:
     """
-    Draw one network on an axis: tubes by conductivity, then the cities.
+    The drawing placed on the map: projects the paper's coordinates and holds the coastline.
 
-    ``full`` is the conductivity drawn at full width; a fixed value keeps the widths comparable from frame to
-    frame, so tubes are seen to thin.
+    Parameters
+    ----------
+    cities : array of float
+        The cities in the paper's drawing coordinates.
+    coast : Path
+        Natural Earth's ``ne_10m_coastline.shp``.
+    """
+
+    def __init__(self, cities: np.ndarray, coast: Path) -> None:
+        self.geo = fit(cities)
+        self.cities = self.project(cities)
+        self.coast = [plane(piece) for piece in coastline(coast)]
+
+    def project(self, points: np.ndarray) -> np.ndarray:
+        """Return drawing coordinates in the map plane."""
+        return plane(self.geo.lonlat(points))
+
+
+def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray,
+         title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0, names: bool = True) -> None:
+    """
+    Draw one network on the map: coastline, tubes by radius, then the cities.
+
+    Parameters
+    ----------
+    points : array of float
+        The network's points in the paper's drawing coordinates.
+    conductivity : array of float
+        Each tube's conductivity; drawn width is ``(conductivity / full) ** 0.25``.
+    full : float
+        The conductivity drawn at full width.
     """
     ax.set_facecolor(DISH)
-    strength = np.sqrt(np.clip(conductivity, 0.0, full) / full)
-    shown = strength > 0.02
-    segments = np.stack([points[edges[shown, 0]], points[edges[shown, 1]]], axis=1)
-    ax.add_collection(LineCollection(list(segments), linewidths=0.3 + scale * strength[shown], colors=TUBE,
-                                     alpha=0.95, capstyle="round"))
-    sizes = np.full(len(cities), 30.0)
+    for piece in frame.coast:
+        ax.plot(piece[:, 0], piece[:, 1], color=COAST, linewidth=0.8, zorder=1)
+    radius = (np.clip(conductivity, 0.0, full) / full) ** 0.25
+    shown = radius > 0.12
+    projected = frame.project(points)
+    segments = np.stack([projected[edges[shown, 0]], projected[edges[shown, 1]]], axis=1)
+    ax.add_collection(LineCollection(list(segments), linewidths=0.2 + scale * radius[shown], colors=TUBE,
+                                     alpha=0.95, capstyle="round", zorder=2))
+    c = frame.cities
+    sizes = np.full(len(c), 30.0)
     sizes[TOKYO] = 95.0
-    ax.scatter(cities[:, 0], cities[:, 1], s=sizes, c=CITY, edgecolors=DISH, linewidths=1.0, zorder=3)
-    pad = 3.0
-    ax.set_xlim(cities[:, 0].min() - pad, cities[:, 0].max() + pad)
-    ax.set_ylim(cities[:, 1].max() + pad, cities[:, 1].min() - pad)
+    ax.scatter(c[:, 0], c[:, 1], s=sizes, c=CITY, edgecolors=DISH, linewidths=1.0, zorder=3)
+    if names:
+        for i in NAMED:
+            ax.annotate(ANCHORS[i][0], (c[i, 0], c[i, 1]), textcoords="offset points", xytext=(5, 4),
+                        color=INK, fontsize=7.5, zorder=4,
+                        path_effects=[patheffects.withStroke(linewidth=2.6, foreground=DISH)])
+    pad = 0.07
+    ax.set_xlim(c[:, 0].min() - pad, c[:, 0].max() + pad * 2.2)
+    ax.set_ylim(c[:, 1].min() - pad, c[:, 1].max() + pad)
     ax.set_aspect("equal")
     ax.set_xticks([])
     ax.set_yticks([])
@@ -71,27 +119,40 @@ def draw(ax: Any, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarra
         ax.text(0.0, -0.02, note, transform=ax.transAxes, color=MUTED, fontsize=8.5, va="top")
 
 
-def timelapse(step2: Path, frames_file: Path, out: Path, title: str, fps: int = 15, hold: int = 45) -> None:
-    """Render every frame of a run and join them into an MP4."""
+def thickness_key(fig: Any, x: float, y: float, scale: float) -> None:
+    """Draw a one-row key under the map: what a thick, a thinner and a fading tube look like."""
+    for k, (radius, label) in enumerate(((1.0, "thickest tube"), (0.5, "half its radius, 1/16 of its flow"),
+                                         (0.25, "nearly gone"))):
+        xx = x + k * 0.31
+        fig.add_artist(Line2D([xx, xx + 0.04], [y, y], color=TUBE, linewidth=0.2 + scale * radius,
+                              solid_capstyle="round", transform=fig.transFigure))
+        fig.text(xx + 0.05, y, label, color=MUTED, fontsize=8, va="center")
+
+
+def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path, fps: int = 15,
+              hold: int = 45) -> None:
+    """Render every frame of a run on the map and join them into an MP4."""
     graphs = np.load(step2 / "graphs.npz")
     mesh = "mesh" in frames_file.name
     points = graphs["mesh_points"] if mesh else graphs["cities"]
     edges = graphs["mesh_edges"] if mesh else graphs["city_edges"]
-    cities = graphs["cities"]
+    frame = MapFrame(graphs["cities"], coast)
     data = np.load(frames_file)
     frames, times = data["frames"].astype(np.float64), data["t"]
     rounds = "rounds" in frames_file.name
+    full = float(frames[-1].max())
     work = Path(tempfile.mkdtemp())
     try:
         for k, (d, t) in enumerate(zip(frames, times, strict=True)):
             fig = plt.figure(figsize=(7.2, 8.1), dpi=150, facecolor=DISH)
-            ax = fig.add_axes((0.04, 0.06, 0.92, 0.82))
+            ax = fig.add_axes((0.03, 0.11, 0.94, 0.77))
             clock = f"round {int(t)} of {len(times) - 1}" if rounds else f"t = {t:,.0f}"
-            draw(ax, points, edges, d, cities, full=float(frames[-1].max()))
+            draw(ax, frame, points, edges, d, full=full)
             fig.text(0.05, 0.955, title, color=INK, fontsize=13, va="top")
             fig.text(0.05, 0.915, clock, color=MUTED, fontsize=11, va="top")
-            fig.text(0.05, 0.03, "Cities from Tero et al., Science 2010, Fig. 2. Tokyo is the large dot.",
-                     color=MUTED, fontsize=8, va="bottom")
+            thickness_key(fig, 0.05, 0.075, 3.2)
+            fig.text(0.05, 0.025, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 "
+                     "recognised cities. Coastline: Natural Earth.", color=MUTED, fontsize=7.5, va="bottom")
             fig.savefig(work / f"f{k:05d}.png", facecolor=DISH)
             plt.close(fig)
         last = len(frames) - 1
@@ -106,13 +167,14 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, fps: int = 
         shutil.rmtree(work)
 
 
-def compare(step1: Path, step2: Path, out: Path) -> None:
-    """One picture of six networks side by side, each with its three scores."""
+def compare(step1: Path, step2: Path, out: Path, coast: Path) -> None:
+    """One picture of six networks side by side on the map, each with its three scores."""
     nets = json.loads((step1 / "networks.json").read_text())
     checks = json.loads((step1 / "check.json").read_text())["panels"]
     results = json.loads((step2 / "results.json").read_text())["rows"]
     graphs = np.load(step2 / "graphs.npz")
     cities = graphs["cities"]
+    frame = MapFrame(cities, coast)
 
     def row(part: str, graph: str, gamma: float, flow: float) -> dict[str, Any]:
         return next(r for r in results if r["part"] == part and r["graph"] == graph and r["gamma"] == gamma
@@ -121,29 +183,36 @@ def compare(step1: Path, step2: Path, out: Path) -> None:
     def scores(r: dict[str, Any]) -> str:
         return f"cost {r['TL_MST']:.2f}   trips {r['MD_MST']:.2f}   tolerance {r['FT']:.2f}"
 
-    fig, axes = plt.subplots(2, 3, figsize=(13.5, 10.2), dpi=150, facecolor=DISH)
+    fig, axes = plt.subplots(2, 3, figsize=(13.5, 10.6), dpi=150, facecolor=DISH)
     for key, ax, title in (("D", axes[0][0], "Tokyo rail network"), ("C", axes[0][1], "A real slime mould")):
         n = nets["networks"][key]
         pts = onto_cities(np.array(n["points"]), cities)
         edges = np.array([[int(i), int(j)] for i, j, _ in n["links"]])
-        draw(ax, pts, edges, np.ones(len(edges)), cities, title, scores(
-            {"TL_MST": checks[key]["TL_MST"], "MD_MST": checks[key]["MD_MST"], "FT": checks[key]["FT"]}), scale=1.0)
-    panels = ((axes[0][2], "steps", "mesh", 1.15, 0.20, "Rule on an open dish, rail-like setting"),
-              (axes[1][0], "steps", "mesh", 1.80, 2.00, "Rule on an open dish, typical setting"),
-              (axes[1][1], "steps", "city-links", 1.80, 2.00, "Rule on city-to-city links, 30,000 steps"),
-              (axes[1][2], "rounds", "city-links", 1.80, 2.00, "Rule on city-to-city links, 30 rounds"))
-    for ax, part, graph, gamma, flow, title in panels:
+        draw(ax, frame, pts, edges, np.full(len(edges), 0.06), title, scores(
+            {"TL_MST": checks[key]["TL_MST"], "MD_MST": checks[key]["MD_MST"], "FT": checks[key]["FT"]})
+             + "\nDrawn at one width: the paper gives no thicknesses.", scale=2.4, names=key == "D")
+    panels = ((axes[0][2], "mesh", "steps", 1.15, 0.20, "Rule on an open dish, rail-like setting"),
+              (axes[1][0], "mesh", "steps", 1.80, 2.00, "Rule on an open dish, typical setting"),
+              (axes[1][1], "city-links", "steps", 1.80, 2.00, "Rule on city-to-city links, 30,000 steps"),
+              (axes[1][2], "rounds", "rounds", 1.80, 2.00, "Rule on city-to-city links, 30 rounds"))
+    for ax, kind, part, gamma, flow, title in panels:
+        graph = "mesh" if kind == "mesh" else "city-links"
         r = row(part, graph, gamma, flow)
         pts = graphs["mesh_points"] if graph == "mesh" else cities
-        all_edges = graphs["mesh_edges"] if graph == "mesh" else graphs["city_edges"]
+        edges = graphs["mesh_edges"] if graph == "mesh" else graphs["city_edges"]
+        final = np.load(step2 / f"frames-{kind}-g{gamma:.2f}-i{flow:.2f}.npz")["frames"][-1].astype(np.float64)
         kept = {tuple(k) for k in r["kept"]}
-        edges = np.array([e for e in all_edges.tolist() if tuple(e) in kept])
-        draw(ax, pts, edges, np.ones(len(edges)), cities, title, scores(r), scale=1.0)
-    fig.text(0.02, 0.985, "Six networks connecting the same 33 cities", color=INK, fontsize=15, va="top")
-    fig.text(0.02, 0.955, "Scores against the shortest possible network: cost and trip length as multiples of it "
+        alive = np.array([tuple(e) in kept for e in edges.tolist()])
+        draw(ax, frame, pts, edges[alive], final[alive], title, scores(r) + "\nWidth follows each tube's radius.",
+             scale=2.4, full=float(final[alive].max()), names=False)
+    fig.text(0.02, 0.985, "Six networks connecting the same 33 cities around Tokyo", color=INK, fontsize=15,
+             va="top")
+    fig.text(0.02, 0.957, "Scores against the shortest possible network: cost and trip length as multiples of it "
              "(lower is better), tolerance the chance every city stays connected after one link fails.",
              color=MUTED, fontsize=9.5, va="top")
-    fig.subplots_adjust(left=0.02, right=0.98, top=0.9, bottom=0.04, wspace=0.05, hspace=0.18)
+    fig.text(0.02, 0.008, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 recognised "
+             "cities (median miss 1.9 km). Coastline: Natural Earth.", color=MUTED, fontsize=8, va="bottom")
+    fig.subplots_adjust(left=0.02, right=0.98, top=0.91, bottom=0.05, wspace=0.04, hspace=0.2)
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, facecolor=DISH)
     plt.close(fig)
@@ -195,18 +264,20 @@ def main() -> int:
     t.add_argument("frames", type=Path)
     t.add_argument("out", type=Path)
     t.add_argument("--title", default="")
+    t.add_argument("--coast", type=Path, required=True)
     c = sub.add_parser("compare")
     c.add_argument("step1", type=Path)
     c.add_argument("step2", type=Path)
     c.add_argument("out", type=Path)
+    c.add_argument("--coast", type=Path, required=True)
     b = sub.add_parser("board-load")
     b.add_argument("step3", type=Path)
     b.add_argument("out", type=Path)
     args = parser.parse_args()
     if args.command == "timelapse":
-        timelapse(args.step2, args.frames, args.out, args.title)
+        timelapse(args.step2, args.frames, args.out, args.title, args.coast)
     elif args.command == "compare":
-        compare(args.step1, args.step2, args.out)
+        compare(args.step1, args.step2, args.out, args.coast)
     else:
         board_load(args.step3, args.out)
     return 0

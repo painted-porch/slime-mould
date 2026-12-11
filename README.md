@@ -37,7 +37,12 @@ MIT, see `LICENSE`.
 ```bash
 .venv/bin/python scripts/step1_extract_networks.py PAPER.pdf STEP1_DIR
 .venv/bin/python scripts/step2_rule.py STEP1_DIR STEP2_DIR
-.venv/bin/python scripts/render.py timelapse STEP2_DIR STEP2_DIR/frames-mesh-g1.15-i0.20.npz OUT.mp4 --title "..."
-.venv/bin/python scripts/render.py compare STEP1_DIR STEP2_DIR OUT.png
-.venv/bin/python site/build_replay.py STEP1_DIR STEP2_DIR OUT.html
+.venv/bin/python scripts/render.py timelapse STEP2_DIR STEP2_DIR/frames-mesh-g1.15-i0.20.npz OUT.mp4 --coast COAST.shp --title "..."
+.venv/bin/python scripts/render.py compare STEP1_DIR STEP2_DIR OUT.png --coast COAST.shp
+.venv/bin/python scripts/render.py board-load STEP3_DIR OUT.png
+.venv/bin/python site/build_replay.py STEP1_DIR STEP2_DIR OUT.html --coast COAST.shp
 ```
+
+`COAST.shp` is Natural Earth's 10 m coastline (`ne_10m_coastline.shp`, public domain, from naturalearthdata.com).
+The paper's drawing is placed on the map by an affine fit to 18 cities recognised from its shape and rail lines (`slime_mould/geo.py`); every anchor lands within 4.3 km of its real station, median 1.9 km.
+A tube is drawn with a width that follows its radius: conductivity grows with the fourth power of the radius, so the width is the fourth root of the conductivity.

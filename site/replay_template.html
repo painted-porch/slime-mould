@@ -8,7 +8,7 @@
 <style>
 :root {
   --dish: #1d2326; --panel: #252c30; --tube: #f2c230; --city: #f4f1e8; --ink: #e8e4d8; --muted: #9aa3a6;
-  --rail: #8fd3ff; --line: #3a4448;
+  --rail: #8fd3ff; --line: #3a4448; --coast: #5f8aa0;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--dish); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -57,7 +57,7 @@ footer { color: var(--muted); font-size: 13px; margin-top: 22px; max-width: 80ch
         <select id="run" aria-label="Which run"></select>
         <label class="toggle"><input id="rail" type="checkbox"> Show the rail network</label>
       </div>
-      <div class="key"><span>tube, wider when thicker</span><span class="rail">Tokyo-area rail network</span><span class="city">city (Tokyo larger)</span></div>
+      <div class="key"><span>tube, width follows its radius</span><span class="rail">Tokyo-area rail network</span><span class="city">city (Tokyo larger)</span></div>
     </div>
     <aside>
       <h2>How the finished networks score</h2>
@@ -65,7 +65,7 @@ footer { color: var(--muted); font-size: 13px; margin-top: 22px; max-width: 80ch
       <table id="scores"><thead><tr><th>Network</th><th>Cost</th><th>Trips</th><th>Tolerance</th></tr></thead><tbody></tbody></table>
     </aside>
   </div>
-  <footer>Cities and the rail network are read from Fig. 2 of Tero et al., "Rules for biologically inspired adaptive network design", Science 327 (2010) 439. The simulation is a reconstruction from the published equations, not the authors' code; the open dish has no coastline, so tubes can cross Tokyo Bay.</footer>
+  <footer>Cities and the rail network are read from Fig. 2 of Tero et al., "Rules for biologically inspired adaptive network design", Science 327 (2010) 439, and placed on the map by a fit to 18 recognised cities (median miss 1.9 km). Coastline: Natural Earth. The simulation is a reconstruction from the published equations, not the authors' code. Its dish ignores the coast, so some tubes cross Tokyo Bay, which the real slime mould's arena did not allow.</footer>
 </main>
 <script>
 const D = __DATA__;
@@ -77,19 +77,23 @@ const C = (n) => css.getPropertyValue(n).trim();
 let runIdx = 0, frame = 0, playing = !matchMedia("(prefers-reduced-motion: reduce)").matches, last = 0;
 const xs = D.cities.map(c => c[0]), ys = D.cities.map(c => c[1]);
 const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-const pad = 0.05, W = canvas.width, H = canvas.height;
-const scale = Math.min(W * (1 - 2 * pad) / (maxX - minX), H * (1 - 2 * pad) / (maxY - minY));
-const ox = (W - scale * (maxX - minX)) / 2, oy = (H - scale * (maxY - minY)) / 2;
-const px = p => [ox + (p[0] - minX) * scale, oy + (p[1] - minY) * scale];
+// Room on the right for city names at the eastern edge.
+const pad = 0.05, W = canvas.width, H = canvas.height, extra = 0.12 * (maxX - minX);
+const scale = Math.min(W * (1 - 2 * pad) / (maxX - minX + extra), H * (1 - 2 * pad) / (maxY - minY));
+const ox = (W - scale * (maxX - minX + extra)) / 2, oy = (H - scale * (maxY - minY)) / 2;
+// Map plane: x east, y north; the canvas's y runs down, so north is flipped to the top.
+const px = p => [ox + (p[0] - minX) * scale, H - (oy + (p[1] - minY) * scale)];
 function decode(b64) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
 D.runs.forEach((r, i) => { r.bytes = decode(r.frames); const o = document.createElement("option"); o.value = i; o.textContent = r.name; runSel.appendChild(o); });
 function draw() {
   const r = D.runs[runIdx], g = D.graphs[r.graph], m = g.edges.length;
   ctx.fillStyle = C("--dish"); ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = C("--coast"); ctx.lineWidth = 3.5; ctx.lineJoin = "round";
+  for (const piece of D.coast) { ctx.beginPath(); piece.forEach((q, i) => { const p = px(q); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }); ctx.stroke(); }
   ctx.lineCap = "round"; ctx.strokeStyle = C("--tube");
   for (let e = 0; e < m; e++) {
     const v = r.bytes[frame * m + e] / 255;
-    if (v < 0.02) continue;
+    if (v < 0.12) continue;
     const a = px(g.points[g.edges[e][0]]), b = px(g.points[g.edges[e][1]]);
     ctx.lineWidth = 0.8 + 9 * v; ctx.globalAlpha = 0.95;
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
@@ -101,6 +105,8 @@ function draw() {
     ctx.setLineDash([]);
   }
   D.cities.forEach((c, i) => { const p = px(c); ctx.beginPath(); ctx.arc(p[0], p[1], i === D.tokyo ? 15 : 8, 0, 2 * Math.PI); ctx.fillStyle = C("--city"); ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = C("--dish"); ctx.stroke(); });
+  ctx.font = "26px system-ui, sans-serif"; ctx.lineWidth = 7; ctx.strokeStyle = C("--dish"); ctx.fillStyle = C("--ink");
+  for (const [i, name] of Object.entries(D.names)) { const p = px(D.cities[+i]); ctx.strokeText(name, p[0] + 14, p[1] - 10); ctx.fillText(name, p[0] + 14, p[1] - 10); }
   document.getElementById("clock").textContent = r.rounds ? `round ${r.t[frame]} of ${r.t[r.t.length - 1]}` : `t = ${Math.round(r.t[frame]).toLocaleString()}`;
   document.getElementById("runname").textContent = r.short;
   slider.value = frame;
