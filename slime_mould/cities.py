@@ -4,9 +4,13 @@ City agents with minds of their own: what each is told, what it sees, how its an
 A rule city of step 3 sets each tube's conductivity from the world's growth
 signal. An AI city instead sees, for each of its own tubes, the city at the
 other end, the tube's length in kilometres, its current thickness on a 0 to 10
-scale and the mean flow it carried, and chooses a new thickness for each. It is
-told what the network is for, in plain words, and never the rule, and never
-that the network will be scored on surviving a cut tube.
+scale, the mean flow it carried, and the two costs the world works out: the
+material the tube uses, which grows with the square root of its thickness, and
+the work needed to push its flow through, which halves when its thickness
+doubles. It chooses a new thickness for each. It is told what the network is
+for, in plain words, that a city whose tubes all die is cut off for good, and
+never the rule, and never that the network will be scored on surviving a cut
+tube.
 
 Thickness is conductivity times 10. A tube takes the mean of its two cities'
 choices; a tube whose mean falls below :data:`DEAD_BELOW` dies for good.
@@ -46,21 +50,31 @@ FRAMED = """You are one city's part of a slime mould. The slime mould is a singl
 has grown between food sources placed at 33 cities around Tokyo. Food-carrying fluid flows through the tubes \
 between the food sources.
 
-A thicker tube carries flow more easily, and every tube costs the slime mould material to keep. Each round you \
-choose how thick each of your city's tubes should be, from 0 to 10. A tube between two cities takes the average \
-of the two cities' choices. A tube whose average falls below 0.5 dies and cannot grow back.
+Two costs pull against each other. Pushing food through a tube takes work, and the thinner the tube, the more \
+work: halving a tube's thickness doubles the work to push the same flow through it. Keeping a tube costs \
+material, which grows with the square root of its thickness: a tube four times as thick uses twice the material.
 
-The network should move food between every pair of cities quickly while using as little tube as possible.
+Each round you choose how thick each of your city's tubes should be, from 0 to 10. A tube between two cities \
+takes the average of the two cities' choices. A tube whose average falls below 0.5 dies and cannot grow back. A \
+city whose tubes have all died is cut off from food for good.
+
+The network should move food between every pair of cities while keeping the total of material and pumping work \
+as low as possible.
 
 Answer exactly in the form asked."""
 
 ABSTRACT = """You are one node of a network of links that carries flow between 33 nodes.
 
-A thicker link carries flow more easily, and every link has a cost to keep. Each round you choose how thick each \
-of your node's links should be, from 0 to 10. A link between two nodes takes the average of the two nodes' \
-choices. A link whose average falls below 0.5 is removed and cannot be added back.
+Two costs pull against each other. Pushing flow through a link takes work, and the thinner the link, the more \
+work: halving a link's thickness doubles the work to push the same flow through it. Keeping a link costs \
+material, which grows with the square root of its thickness: a link four times as thick uses twice the material.
 
-The network should move flow between every pair of nodes quickly while using as little link as possible.
+Each round you choose how thick each of your node's links should be, from 0 to 10. A link between two nodes \
+takes the average of the two nodes' choices. A link whose average falls below 0.5 is removed and cannot be added \
+back. A node whose links have all been removed is cut off from the flow for good.
+
+The network should move flow between every pair of nodes while keeping the total of material and pumping work \
+as low as possible.
 
 Answer exactly in the form asked."""
 
@@ -117,6 +131,8 @@ def city_prompt(view: str, city: int, round_: int, rounds: int, tubes: dict[Link
         line = f"- to {w.place} {other}: {lengths[link]:.0f} {w.unit} long, thickness {_thickness(r.conductivity):.1f}"
         if view != "voting":
             line += f", carried an average flow of {r.flow or 0.0:.2f}"
+            if r.material is not None and r.work is not None:
+                line += f"; material {r.material:.2f}, pumping work {r.work:.2f}"
         lines.append(line)
     head = (f"This is your only choice. Your {w.place}: {city}." if view == "voting"
             else f"Round {round_} of at most {rounds}. Your {w.place}: {city}.")
@@ -125,8 +141,13 @@ def city_prompt(view: str, city: int, round_: int, rounds: int, tubes: dict[Link
         text += "\n\nNo flow has been measured yet."
     if view == "whole":
         everyone = [f"- {a}-{b}: {lengths[(a, b)]:.0f} {w.unit}, thickness {_thickness(r.conductivity):.1f}, "
-                    f"flow {r.flow or 0.0:.2f}" for (a, b), r in sorted(tubes.items())]
-        text += f"\n\nEvery living {w.tube} in the network ({w.place} pair, length, thickness, flow):\n" + "\n".join(everyone)
+                    f"flow {r.flow or 0.0:.2f}, material {r.material or 0.0:.2f}, work {r.work or 0.0:.2f}"
+                    for (a, b), r in sorted(tubes.items())]
+        text += (f"\n\nEvery living {w.tube} in the network ({w.place} pair, length, thickness, flow, material, "
+                 f"pumping work):\n" + "\n".join(everyone))
+        total_m = sum(r.material or 0.0 for r in tubes.values())
+        total_w = sum(r.work or 0.0 for r in tubes.values())
+        text += f"\nNetwork totals: material {total_m:.1f}, pumping work {total_w:.1f}."
     final = " the thickness each should end with" if view == "voting" else " a thickness for each"
     text += (f"\n\nChoose{final}, from 0 to 10; 0 lets the {w.tube} die. Answer with one line per {w.tube}, "
              f"in the form `to {w.place} N: T`, where N is the {w.place} at the other end of the {w.tube}, "
@@ -172,13 +193,12 @@ class CityDecision:
 
 class ScriptedCity:
     """
-    A free stand-in: thickness tracks flow, ``10 f(flow)`` with the rule's ``f``, to test everything around a model.
+    A free stand-in that sets each tube to its own best thickness, to test everything around a model.
 
-    In the voting view (no flows) it keeps its two shortest tubes at 6 and lets the others go.
+    From the tube's shown material ``m = B sqrt(t)`` and pumping work ``w = A / t`` at thickness ``t``, the thickness
+    that minimises ``A / t + B sqrt(t)`` is ``(2 A / B) ** (2 / 3)``. In the voting view (no flows) it keeps its two
+    shortest tubes at 6 and lets the others go.
     """
-
-    def __init__(self, gamma: float = 1.8) -> None:
-        self.gamma = gamma
 
     def decide(self, prompt: str, view: str, city: int, own: list[Link], tubes: dict[Link, TubeReading],
                lengths: dict[Link, float], round_: int) -> CityDecision:
@@ -188,8 +208,13 @@ class ScriptedCity:
             return CityDecision({link: (6.0 if link in keep else 0.0) for link in own})
         out = {}
         for link in own:
-            q = (tubes[link].flow or 0.0) ** self.gamma
-            out[link] = round(10.0 * q / (1.0 + q), 1)
+            r = tubes[link]
+            t = 10.0 * (r.conductivity or 0.0)
+            if not r.material or not r.work or t <= 0:
+                out[link] = t
+                continue
+            a, b = r.work * t, r.material / math.sqrt(t)
+            out[link] = round(min(10.0, (2.0 * a / b) ** (2.0 / 3.0)), 2)
         return CityDecision(out)
 
 

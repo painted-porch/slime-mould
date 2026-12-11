@@ -35,7 +35,7 @@ import numpy as np
 from marcus_toolkit import seed, server
 from marcus_toolkit.client import MarcusMCPClient
 
-from slime_mould.ai_rounds import AIRounds, Colony
+from slime_mould.ai_rounds import AIRounds, Colony, material_price, tube_costs
 from slime_mould.board import Link, LinkBoard, TubeReading
 from slime_mould.cities import VIEWS, Budget, ModelCity, ScriptedCity, city_prompt, provider_client
 from slime_mould.geo import KM_PER_DEGREE, Land, fit, plane
@@ -47,8 +47,9 @@ TOKYO, TOKYO_WEIGHT, GAMMA, FLOW, SEED = 15, 7.0, 1.80, 2.00, 2
 TASK_TYPE = "foraging"
 REGISTRATION: dict[str, dict[str, Any]] = {TASK_TYPE: {"evidence_schema": {"type": "object"},
                                                        "requires_source_tree": False}}
-#: Plan estimates (M-0164): input and output tokens of one call, by view and model.
-TOKENS = {"local": 900, "whole": 2900, "ablation": 900, "voting": 800}
+#: Plan estimates (M-0164): input and output tokens of one call, by view and model; the redesign (M-0173) adds the
+#: cost paragraph and two numbers per tube, about 150 tokens, and the whole map about 900 more.
+TOKENS = {"local": 1050, "whole": 3800, "ablation": 1050, "voting": 950}
 OUTPUT = {"claude-haiku-5-5": 500, "claude-sonnet-5-5": 300}
 
 
@@ -89,8 +90,11 @@ def smoke(args: argparse.Namespace, cities: np.ndarray, links: list[Link], lengt
         os.environ.pop(key)
     args.out.mkdir(parents=True, exist_ok=False)
     net = network(cities, links)
-    _, flow = net.expected()
-    tubes = {link: TubeReading(float(net.conductivity[k]), 0.0, float(flow[k])) for k, link in enumerate(links)}
+    _, flow, square = net.expected_all()
+    length_km = np.array([lengths[link] for link in links])
+    material, work = tube_costs(net.conductivity, length_km, square, material_price(square))
+    tubes = {link: TubeReading(float(net.conductivity[k]), 0.0, float(flow[k]), material=float(material[k]),
+                               work=float(work[k])) for k, link in enumerate(links)}
     budget = Budget(args.cap_usd)
     kinds: dict[str, Any] = {}
     records = []
@@ -222,6 +226,7 @@ def main() -> int:
                           cwd=Path(__file__).resolve().parent.parent).stdout.strip()
     summary = {"slime_mould": code, "brain": args.brain, "model": args.model if budget else None,
                "view": args.view, "shuffled_flow": args.shuffled, "cut_round": args.cut_round,
+               "material_price": rounds.price,
                "rounds_played": len(result.rounds), "stopped": result.stopped,
                "bill": budget.summary() if budget else None, "board_calls": len(calls),
                "failed_board_calls": sum(not c["ok"] for c in calls), "kernel_model_calls": model_calls,

@@ -153,8 +153,18 @@ class TeroNetwork:
         tuple
             The expected response (the growth signal) and the expected flow.
         """
+        response, flow, _ = self.expected_all()
+        return response, flow
+
+    def expected_all(self) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        """
+        Return each tube's mean ``f(|Q|)``, mean ``|Q|`` and mean ``Q**2`` over every source-sink pair.
+
+        The mean squared flow sets the work needed to push the flow through a tube: ``Q**2 L / D`` per pair.
+        """
         response = np.zeros(len(self.edges))
         flow = np.zeros(len(self.edges))
+        square = np.zeros(len(self.edges))
         w = self.weights
         for a in range(len(self.food)):
             for b in range(a + 1, len(self.food)):
@@ -163,7 +173,8 @@ class TeroNetwork:
                 g = q ** self.params.gamma
                 response += chance * g / (1.0 + g)
                 flow += chance * q
-        return response, flow
+                square += chance * q * q
+        return response, flow, square
 
     def round(self, dt: float) -> None:
         """

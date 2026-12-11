@@ -82,12 +82,22 @@ class TestAIRounds:
         colony(decider, view="whole", rounds=1, shuffled_flow=True).run()
         true = Fixed(6.0)
         colony(true, view="whole", rounds=1).run()
+        import re
+
         def flows(text: str) -> list[str]:
-            return sorted(line.rsplit("flow ", 1)[1] for line in text.splitlines() if line.startswith("- ") and "-" in line[2:5])
-        assert flows(decider.prompts[0]) == flows(true.prompts[0])
+            return sorted(re.findall(r", flow ([0-9.]+),", text))
+        assert flows(decider.prompts[0]) == flows(true.prompts[0]) and len(flows(true.prompts[0])) == len(EDGES)
 
     def test_scripted_colony_runs(self) -> None:
         """The free stand-in plays a full colony without error and keeps some tubes."""
         rounds = colony(ScriptedCity(), view="local", rounds=10)
         rounds.run()
         assert int(rounds.alive.sum()) > 0
+
+    def test_thinning_raises_pumping_work(self) -> None:
+        """Halving every tube's thickness doubles the network's pumping work and lowers its material."""
+        first = colony(Fixed(4.0), view="local", rounds=2)
+        result = first.run()
+        assert (result.rounds[1]["work_total"] > result.rounds[0]["work_total"],
+                result.rounds[1]["material_total"] < result.rounds[0]["material_total"]) == (True, True)
+

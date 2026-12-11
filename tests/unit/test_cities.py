@@ -35,10 +35,23 @@ class TestPrompts:
         """The voting city chooses from geometry alone."""
         assert "flow of" not in city_prompt("voting", 3, 1, 30, TUBES, LENGTHS)
 
-    def test_no_prompt_mentions_cuts_or_robustness(self) -> None:
-        """Surviving a cut tube is never asked for, so tolerance stays a property no city is told about."""
+    def test_no_prompt_mentions_cut_tubes_or_robustness(self) -> None:
+        """Surviving a cut tube is never asked for, so tolerance stays a property no city is told about.
+
+        The one approved mention of "cut" is the fact that a city whose tubes all die is cut off from food.
+        """
         text = (system_prompt("local") + city_prompt("whole", 3, 2, 30, TUBES, LENGTHS)).lower()
-        assert not any(word in text for word in ("cut", "robust", "fail", "redundan"))
+        text = text.replace("is cut off from food for good", "")
+        assert not any(word in text for word in ("cut", "robust", "fail", "redundan", "backup", "alternative route"))
+
+    def test_city_is_told_it_can_be_cut_off(self) -> None:
+        """The plain fact about a city with no tubes is in the instructions."""
+        assert "A city whose tubes have all died is cut off from food for good." in system_prompt("local")
+
+    def test_costs_are_shown_per_tube(self) -> None:
+        """A city sees each tube's material and pumping work when the world posts them."""
+        tubes = {(3, 7): TubeReading(0.6, 0.0, 0.42, material=7.1, work=0.8)}
+        assert "material 7.10, pumping work 0.80" in city_prompt("local", 3, 2, 30, tubes, LENGTHS)
 
 
 class TestParsing:
@@ -68,10 +81,11 @@ class TestParsing:
 class TestScripted:
     """Test suite for the free stand-in."""
 
-    def test_busier_tube_is_kept_thicker(self) -> None:
-        """Thickness tracks flow."""
-        d = ScriptedCity().decide("", "local", 3, [(3, 7), (3, 9)], TUBES, LENGTHS, 1)
-        assert d.thickness[(3, 7)] > d.thickness[(3, 9)]
+    def test_stand_in_picks_each_tube_best_thickness(self) -> None:
+        """With work A/t and material B sqrt(t), the stand-in picks (2A/B)^(2/3): here A = 4, B = 1, so 4."""
+        tubes = {(3, 7): TubeReading(0.2, 0.0, 0.3, material=1.0 * 2.0 ** 0.5, work=4.0 / 2.0)}
+        d = ScriptedCity().decide("", "local", 3, [(3, 7)], tubes, LENGTHS, 1)
+        assert d.thickness[(3, 7)] == pytest.approx(4.0, abs=0.01)
 
 
 class TestAnswerForm:

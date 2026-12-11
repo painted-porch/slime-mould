@@ -4,9 +4,11 @@ Rounds of AI cities on a Marcus board.
 Each round, in order:
 
 1. Optionally (the intervention), the world cuts the thickest living tube.
-2. The world works out every living tube's mean flow over all source-sink pairs from the current thicknesses and
-   posts each tube's thickness and flow on its subject. In the shuffled-flow null it posts the flows permuted
-   across the living tubes, so the board no longer tells a city about its own tubes.
+2. The world works out every living tube's mean flow and mean squared flow over all source-sink pairs from the
+   current thicknesses, and posts each tube's thickness, flow, material (``price * L * sqrt(t)``) and pumping work
+   (``10 * L * E[Q^2] / t``) on its subject. In the shuffled-flow null it posts the flows and the pumping work
+   permuted across the living tubes (the same permutation for both), so the board no longer tells a city how its
+   own tubes are used; material, which depends only on the tube itself, stays true.
 3. Every city reads the board once, is asked about its own tubes, and posts its chosen thickness for each. A tube
    a city fails to answer for keeps its current thickness, and the miss is recorded.
 4. The world reads the board and sets each tube to the mean of its two cities' choices; a tube whose mean falls
@@ -31,6 +33,28 @@ from slime_mould.cities import DEAD_BELOW, BudgetSpent, CityDecision, city_promp
 from slime_mould.tero import TeroNetwork
 
 T = TypeVar("T")
+#: The thickness the busiest starting tube would settle at on its own, which sets the material price.
+BUSIEST_BEST = 8.0
+
+
+def material_price(square: np.ndarray) -> float:
+    """
+    Return the material price that makes the busiest tube's own best thickness :data:`BUSIEST_BEST`.
+
+    A tube at thickness t costs ``price * L * sqrt(t)`` and takes ``10 * L * E[Q^2] / t`` work; their sum is least at
+    ``t = (20 E[Q^2] / price) ** (2 / 3)``.
+    """
+    return float(20.0 * square.max() / BUSIEST_BEST ** 1.5)
+
+
+def tube_costs(conductivity: np.ndarray, length_km: np.ndarray, square: np.ndarray,
+               price: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return each tube's material and pumping work at its current thickness (both 0 for a dead tube)."""
+    thickness = 10.0 * conductivity
+    material = price * length_km * np.sqrt(np.clip(thickness, 0.0, None))
+    safe = np.where(thickness > 0, thickness, 1.0)
+    work = np.where(thickness > 0, 10.0 * length_km * square / safe, 0.0)
+    return material, work
 
 
 class Decider(Protocol):
@@ -106,6 +130,10 @@ class AIRounds:
         self.links: list[Link] = [(int(a), int(b)) for a, b in net.edges]
         self.alive = np.ones(len(self.links), dtype=bool)
         self.pool = ThreadPoolExecutor(max_workers=workers)
+        self.length_km = np.array([lengths[link] for link in self.links])
+        _, _, square = net.expected_all()
+        #: The material price, fixed at the start (see :func:`material_price`).
+        self.price = material_price(square)
 
     def _all(self, jobs: list[Callable[[], T]]) -> list[T]:
         return list(self.pool.map(lambda job: job(), jobs))
@@ -133,13 +161,17 @@ class AIRounds:
             self.net.conductivity[thickest] = 0.0
             record["cut"] = list(self.links[thickest])
         since = self.world.mark_round()
-        _, flow = self.net.expected()
+        _, flow, square = self.net.expected_all()
         living = np.flatnonzero(self.alive)
-        shown = flow.copy()
+        material, work = tube_costs(self.net.conductivity, self.length_km, square, self.price)
+        shown_flow, shown_work = flow.copy(), work.copy()
         if self.colony.shuffled_flow:
-            shown[living] = self.rng.permutation(flow[living])
+            order = self.rng.permutation(living)
+            shown_flow[living], shown_work[living] = flow[order], work[order]
+        record["material_total"] = round(float(material[living].sum()), 3)
+        record["work_total"] = round(float(work[living].sum()), 3)
         self._all([partial(self.world.post_world, "world", round_, self.links[k], float(self.net.conductivity[k]),
-                           0.0, float(shown[k])) for k in living])
+                           0.0, float(shown_flow[k]), float(material[k]), float(shown_work[k])) for k in living])
         decisions = self._all([partial(self._city_turn, c, round_, since) for c in range(len(self.cities))])
         tubes = self.world.read(since, round_)
         before = self.net.conductivity.copy()

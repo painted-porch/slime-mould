@@ -30,7 +30,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-_WORLD = re.compile(r"^round (\d+): conductivity (\S+), growth signal (\S+), mean flow (\S+)$")
+_WORLD = re.compile(r"^round (\d+): conductivity (\S+), growth signal (\S+), mean flow (\S+?)"
+                    r"(?:, material (\S+), pumping work (\S+))?$")
 _CITY = re.compile(r"^round (\d+): city (\d+) sets conductivity (\S+)$")
 _SUBJECT = re.compile(r"^link\.(\d+)\.(\d+)$")
 
@@ -53,9 +54,16 @@ def subject(link: Link) -> str:
     return f"link.{i}.{j}"
 
 
-def encode_world(round_: int, conductivity: float, signal: float, flow: float) -> str:
-    """Return the world's mark for a tube: the round, its conductivity, its growth signal and its mean flow."""
-    return f"round {round_}: conductivity {conductivity!r}, growth signal {signal!r}, mean flow {flow!r}"
+def encode_world(round_: int, conductivity: float, signal: float, flow: float, material: float | None = None,
+                 work: float | None = None) -> str:
+    """
+    Return the world's mark for a tube: the round, its conductivity, growth signal and mean flow, and optionally
+    the material it costs and the work needed to push its flow through.
+    """
+    text = f"round {round_}: conductivity {conductivity!r}, growth signal {signal!r}, mean flow {flow!r}"
+    if material is not None and work is not None:
+        text += f", material {material!r}, pumping work {work!r}"
+    return text
 
 
 def encode_city(round_: int, city: int, conductivity: float) -> str:
@@ -72,6 +80,8 @@ class TubeReading:
     ----------
     conductivity, signal, flow : float or None
         The world's mark, if posted.
+    material, work : float or None
+        The tube's material cost and the work to push its flow through, when the world posts them.
     cities : dict
         Each city's chosen conductivity, by city number.
     """
@@ -80,6 +90,8 @@ class TubeReading:
     signal: float | None = None
     flow: float | None = None
     cities: dict[int, float] = field(default_factory=dict)
+    material: float | None = None
+    work: float | None = None
 
 
 def _utc_now() -> str:
@@ -132,9 +144,10 @@ class LinkBoard:
         if reply.get("success") is not True:
             raise BoardError(f"give_opinion refused {agent} on {subject(link)}: {reply}")
 
-    def post_world(self, agent: str, round_: int, link: Link, conductivity: float, signal: float, flow: float) -> None:
+    def post_world(self, agent: str, round_: int, link: Link, conductivity: float, signal: float, flow: float,
+                   material: float | None = None, work: float | None = None) -> None:
         """Post the world's mark for a tube."""
-        self._post(agent, link, encode_world(round_, conductivity, signal, flow))
+        self._post(agent, link, encode_world(round_, conductivity, signal, flow, material, work))
 
     def post_city(self, agent: str, round_: int, city: int, link: Link, conductivity: float) -> None:
         """Post a city's chosen conductivity for one of its tubes."""
@@ -184,6 +197,8 @@ class LinkBoard:
                 if world is not None and int(world.group(1)) == round_:
                     reading.conductivity, reading.signal, reading.flow = (
                         float(world.group(2)), float(world.group(3)), float(world.group(4)))
+                    if world.group(5) is not None:
+                        reading.material, reading.work = float(world.group(5)), float(world.group(6))
                     authors.add(str(row.get("agent_id")))
                 elif city is not None and int(city.group(1)) == round_:
                     reading.cities[int(city.group(2))] = float(city.group(3))
