@@ -133,8 +133,8 @@ class Land:
 
     Parameters
     ----------
-    shapefile_path : Path
-        Natural Earth's ``ne_10m_coastline.shp``.
+    ring : array of float
+        The coast as a closed ring of longitudes and latitudes; inside is land.
     geo : GeoFit
         The drawing's placement on the map.
     cities : array of float
@@ -143,20 +143,27 @@ class Land:
         The distance from a city within which a point counts as land.
     """
 
-    def __init__(self, shapefile_path: Path, geo: GeoFit, cities: NDArray[np.float64],
+    def __init__(self, ring: NDArray[np.float64], geo: GeoFit, cities: NDArray[np.float64],
                  city_margin_km: float = 5.0) -> None:
-        import shapefile
         from matplotlib.path import Path as Outline
+
+        self.outline = Outline(ring)
+        self.geo = geo
+        self.city_plane = plane(geo.lonlat(cities))
+        self.margin = city_margin_km / KM_PER_DEGREE
+
+    @classmethod
+    def from_coastline(cls, shapefile_path: Path, geo: GeoFit, cities: NDArray[np.float64],
+                       city_margin_km: float = 5.0) -> Land:
+        """Build the land from Natural Earth's coastline: Honshu's closed ring, the one around Tokyo."""
+        import shapefile
 
         rings = [np.array(s.points) for s in shapefile.Reader(str(shapefile_path)).shapes()
                  if s.bbox[0] < 139.7 < s.bbox[2] and s.bbox[1] < 35.7 < s.bbox[3]]
         closed = [r for r in rings if np.allclose(r[0], r[-1])]
         if len(closed) != 1:
             raise ValueError(f"expected Honshu's coastline as one closed ring around Tokyo, found {len(closed)}")
-        self.outline = Outline(closed[0])
-        self.geo = geo
-        self.city_plane = plane(geo.lonlat(cities))
-        self.margin = city_margin_km / KM_PER_DEGREE
+        return cls(closed[0], geo, cities, city_margin_km)
 
     def on_land(self, points: NDArray[np.float64]) -> NDArray[np.bool_]:
         """Return, for each point in drawing coordinates, whether it is on land or close to a city."""

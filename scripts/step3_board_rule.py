@@ -6,7 +6,8 @@ directory, every provider key removed), seeded with one card, and the world
 and all 33 city agents register with it on their own sessions. The network is
 the 88 tubes between neighbouring cities at the paper's typical setting
 (gamma 1.80, I0 2.00), Tokyo weighted 7, rounds of step size 20, one seed:
-exactly the rounds of step 2.
+exactly the rounds of step 2. With ``--coast``, only the tubes that stay on
+land are kept, as in step 2's land-only dish.
 
 What it checks: after every round the conductivities equal those of the same
 round played in memory, bit for bit; the two cities of every tube agree; the
@@ -38,6 +39,8 @@ from marcus_toolkit.client import MarcusMCPClient
 
 from slime_mould.board import LinkBoard
 from slime_mould.board_rounds import BoardRounds, RuleBrain, in_memory_rounds
+from slime_mould.geo import Land, fit
+from slime_mould.mesh import land_links
 from slime_mould.networks import delaunay_pairs, score
 from slime_mould.tero import TeroNetwork, TeroParams
 
@@ -48,10 +51,11 @@ REGISTRATION: dict[str, dict[str, Any]] = {TASK_TYPE: {"evidence_schema": {"type
                                                        "requires_source_tree": False}}
 
 
-def network(cities: np.ndarray) -> TeroNetwork:
-    """The city-to-city tube network at the run's settings, freshly seeded."""
+def network(cities: np.ndarray, land: Land | None = None) -> TeroNetwork:
+    """The city-to-city tube network at the run's settings, freshly seeded; only tubes on land if ``land``."""
     weights = [TOKYO_WEIGHT if i == TOKYO else 1.0 for i in range(len(cities))]
-    return TeroNetwork(cities, np.array(delaunay_pairs(cities), dtype=np.int64), list(range(len(cities))), weights,
+    pairs = delaunay_pairs(cities) if land is None else land_links(cities, land)
+    return TeroNetwork(cities, np.array(pairs, dtype=np.int64), list(range(len(cities))), weights,
                        TeroParams(GAMMA, FLOW, 0.1), np.random.default_rng(SEED))
 
 
@@ -74,12 +78,15 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--server-python", required=True)
+    parser.add_argument("--coast", type=Path, default=None,
+                        help="keep only tubes on land, by this coastline (Natural Earth ne_10m_coastline.shp)")
     args = parser.parse_args()
     for key in [k for k in os.environ if k.endswith("_API_KEY")]:
         os.environ.pop(key)
     args.out.mkdir(parents=True, exist_ok=False)
     cities = np.array(json.loads((args.step1 / "networks.json").read_text())["cities"])
-    expected = in_memory_rounds(network(cities), ROUNDS, ROUND_DT)
+    land = Land.from_coastline(args.coast, fit(cities), cities) if args.coast is not None else None
+    expected = in_memory_rounds(network(cities, land), ROUNDS, ROUND_DT)
     port = server.free_port()
     data_dir = args.out / "data"
     config = args.out / "config_marcus.json"
@@ -88,7 +95,7 @@ def main() -> int:
                                  python=args.server_python)
     calls: list[dict[str, Any]] = []
     rows: list[dict[str, Any]] = []
-    frames = [network(cities).conductivity.copy()]
+    frames = [network(cities, land).conductivity.copy()]
     begun = time.time()
     try:
         srv.start(wait_seconds=120)
@@ -115,7 +122,7 @@ def main() -> int:
 
         world = session("world", "world")
         city_boards = [session(f"city-{c:02d}", "city") for c in range(len(cities))]
-        rounds = BoardRounds(network(cities), world, city_boards, RuleBrain(ROUND_DT))
+        rounds = BoardRounds(network(cities, land), world, city_boards, RuleBrain(ROUND_DT))
         try:
             for r in range(1, ROUNDS + 1):
                 first = len(calls)
@@ -148,7 +155,8 @@ def main() -> int:
                           cwd=Path(__file__).resolve().parent.parent).stdout.strip()
     kernel = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
                             cwd=args.checkout).stdout.strip()
-    summary = {"slime_mould": code, "kernel": kernel, "gamma": GAMMA, "I0": FLOW, "rounds": ROUNDS,
+    summary = {"slime_mould": code, "kernel": kernel, "dish": "open" if land is None else "land only",
+               "tubes": len(rounds.links), "gamma": GAMMA, "I0": FLOW, "rounds": ROUNDS,
                "round_dt": ROUND_DT, "seed": SEED, "agents": len(cities) + 1,
                "identical_rounds": sum(r["identical_to_memory"] for r in rows),
                "largest_disagreement": max(r["largest_disagreement"] for r in rows),

@@ -28,8 +28,8 @@ from slime_mould.networks import onto_cities
 HERE = Path(__file__).resolve().parent
 TOKYO = 15
 RUNS = (
-    ("mesh", 1.15, 0.20, "Open dish, rail-like setting", "steps"),
-    ("mesh", 1.80, 2.00, "Open dish, typical setting", "steps"),
+    ("mesh", 1.15, 0.20, "{dish}, rail-like setting", "steps"),
+    ("mesh", 1.80, 2.00, "{dish}, typical setting", "steps"),
     ("city-links", 1.80, 2.00, "City-to-city links, small steps", "steps"),
     ("rounds", 1.80, 2.00, "City-to-city links, 30 rounds (what agents will do)", "rounds"),
 )
@@ -45,7 +45,9 @@ def main() -> int:
     args = parser.parse_args()
     nets = json.loads((args.step1 / "networks.json").read_text())
     checks = json.loads((args.step1 / "check.json").read_text())["panels"]
-    rows = json.loads((args.step2 / "results.json").read_text())["rows"]
+    loaded = json.loads((args.step2 / "results.json").read_text())
+    rows = loaded["rows"]
+    dish = "Land only" if loaded.get("dish") == "land only" else "Open dish"
     graphs = np.load(args.step2 / "graphs.npz")
     raw_cities = graphs["cities"]
     geo = fit(raw_cities)
@@ -70,7 +72,8 @@ def main() -> int:
                            "FT": checks["D"]["FT"]})
     data["scores"].append({"name": "A real slime mould (one dish)", "TL": checks["C"]["TL_MST"],
                            "MD": checks["C"]["MD_MST"], "FT": checks["C"]["FT"]})
-    for index, (kind, gamma, flow, name, part) in enumerate(RUNS):
+    for index, (kind, gamma, flow, pattern, part) in enumerate(RUNS):
+        name = pattern.format(dish=dish)
         frames_file = args.step2 / f"frames-{kind}-g{gamma:.2f}-i{flow:.2f}.npz"
         loaded = np.load(frames_file)
         frames = loaded["frames"].astype(np.float64)

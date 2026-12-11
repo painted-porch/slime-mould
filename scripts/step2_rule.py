@@ -99,7 +99,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=False)
     cities = np.array(json.loads((args.step1 / "networks.json").read_text())["cities"])
     weights = [TOKYO_WEIGHT if i == TOKYO else 1.0 for i in range(len(cities))]
-    land = Land(args.coast, fit(cities), cities) if args.coast is not None else None
+    land = Land.from_coastline(args.coast, fit(cities), cities) if args.coast is not None else None
     mesh_points, mesh_edges = random_mesh(cities, MESH_POINTS, np.random.default_rng(1), land)
     city_edges = np.array(delaunay_pairs(cities) if land is None else land_links(cities, land), dtype=np.int64)
     graphs = {"mesh": (mesh_points, mesh_edges), "city-links": (cities, city_edges)}
