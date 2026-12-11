@@ -296,12 +296,18 @@ class ModelCity:
         The colony's stop line.
     prices : tuple of float
         Dollars per million input and output tokens.
+    max_tokens : int
+        The longest answer; a model that thinks first spends part of it thinking.
+    thinking : str
+        ``default`` (the model's own setting) or ``disabled`` (answer without thinking first).
     """
 
     def __init__(self, client: Any, model: str, view: str, budget: Budget, prices: tuple[float, float],
-                 max_tokens: int = MAX_TOKENS) -> None:
+                 max_tokens: int = MAX_TOKENS, thinking: str = "default") -> None:
+        if thinking not in ("default", "disabled"):
+            raise ValueError(f"unknown thinking setting {thinking!r}; use default or disabled")
         self.client, self.model, self.view, self.budget, self.prices = client, model, view, budget, prices
-        self.system, self.max_tokens = system_prompt(view), max_tokens
+        self.system, self.max_tokens, self.thinking = system_prompt(view), max_tokens, thinking
         self.records: list[dict[str, Any]] = []
         self._lock = threading.Lock()
 
@@ -322,6 +328,8 @@ class ModelCity:
         request = {"model": self.model, "max_tokens": self.max_tokens,
                    "system": [{"type": "text", "text": self.system, "cache_control": {"type": "ephemeral"}}],
                    "messages": [{"role": "user", "content": prompt}]}
+        if self.thinking == "disabled":
+            request["thinking"] = {"type": "disabled"}
         reply = None
         for attempt in range(RETRIES + 1):
             try:
@@ -357,6 +365,8 @@ class ModelCity:
         chosen, problems = parse_choices(text, city, own, view)
         if getattr(reply, "stop_reason", None) == "refusal":
             chosen, problems = {}, ["refused"]
+        if getattr(reply, "stop_reason", None) == "max_tokens" and not chosen:
+            problems = ["answer cut off at the token cap before any choice", *problems]
         row.update({"ok": not problems, "answer": text, "chosen": {f"{a}-{b}": v for (a, b), v in chosen.items()},
                     "problems": problems, **usage, "usd": usd, "stop_reason": getattr(reply, "stop_reason", None),
                     "ms": round((time.perf_counter() - begun) * 1000, 1)})

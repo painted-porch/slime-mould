@@ -99,7 +99,7 @@ def smoke(args: argparse.Namespace, cities: np.ndarray, links: list[Link], lengt
     kinds: dict[str, Any] = {}
     records = []
     for view in VIEWS:
-        brain = ModelCity(client, args.model, view, budget, (prices[0], prices[1]))
+        brain = ModelCity(client, args.model, view, budget, (prices[0], prices[1]), args.max_tokens, args.thinking)
         for c in range(args.smoke):
             city = c % len(cities)
             own = sorted(link for link in tubes if city in link)
@@ -149,6 +149,8 @@ def main() -> int:
     parser.add_argument("--prices", default="0.10,0.50")
     parser.add_argument("--cap-usd", type=float, default=1.0)
     parser.add_argument("--smoke", type=int, default=0)
+    parser.add_argument("--max-tokens", type=int, default=1024)
+    parser.add_argument("--thinking", choices=("default", "disabled"), default="default")
     parser.add_argument("--checkout", type=Path)
     parser.add_argument("--server-python")
     args = parser.parse_args()
@@ -163,8 +165,8 @@ def main() -> int:
         os.environ.pop(key)
     args.out.mkdir(parents=True, exist_ok=False)
     budget = Budget(args.cap_usd) if args.brain == "model" else None
-    decider: Any = (ModelCity(client, args.model, args.view, budget, (prices[0], prices[1])) if budget is not None
-                    else ScriptedCity())
+    decider: Any = (ModelCity(client, args.model, args.view, budget, (prices[0], prices[1]), args.max_tokens,
+                              args.thinking) if budget is not None else ScriptedCity())
     colony = Colony(args.view, shuffled_flow=args.shuffled, cut_round=args.cut_round, rounds=args.rounds)
     port = server.free_port()
     data_dir, config = args.out / "data", args.out / "config_marcus.json"
@@ -226,7 +228,7 @@ def main() -> int:
                           cwd=Path(__file__).resolve().parent.parent).stdout.strip()
     summary = {"slime_mould": code, "brain": args.brain, "model": args.model if budget else None,
                "view": args.view, "shuffled_flow": args.shuffled, "cut_round": args.cut_round,
-               "material_price": rounds.price,
+               "material_price": rounds.price, "max_tokens": args.max_tokens, "thinking": args.thinking,
                "rounds_played": len(result.rounds), "stopped": result.stopped,
                "bill": budget.summary() if budget else None, "board_calls": len(calls),
                "failed_board_calls": sum(not c["ok"] for c in calls), "kernel_model_calls": model_calls,
