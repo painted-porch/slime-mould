@@ -46,6 +46,7 @@ CITY = "#f4f1e8"
 INK = "#e8e4d8"
 MUTED = "#9aa3a6"
 COAST = "#4f7486"
+CUT = "#e8705a"
 WATER_LABEL = "#5f8aa0"
 TOKYO = 15
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
@@ -85,9 +86,11 @@ class MapFrame:
 
 def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray,
          title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0, names: bool = True,
-         geography: bool = True) -> None:
+         geography: bool = True, food: int = TOKYO) -> None:
     """
     Draw one network on the map: coastline and water names, tubes by thickness, then the cities.
+
+    A city left with no visible tube is ringed, because it is cut off from food.
 
     Parameters
     ----------
@@ -100,6 +103,8 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
         The conductivity drawn thickest.
     geography : bool
         Name the water and draw a 50 km scale bar.
+    food : int
+        The city with the most food, drawn as the large dot (Tokyo, until the food moves).
     """
     ax.set_facecolor(DISH)
     for piece in frame.coast:
@@ -118,8 +123,14 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
                                      colors=THICKNESS_COLOURS(radius[shown][order]), capstyle="round", zorder=2))
     c = frame.cities
     sizes = np.full(len(c), 30.0)
-    sizes[TOKYO] = 95.0
+    sizes[food] = 95.0
     ax.scatter(c[:, 0], c[:, 1], s=sizes, c=CITY, edgecolors=DISH, linewidths=1.0, zorder=3)
+    lonely = cut_off(len(c), edges, shown)
+    if lonely:
+        ax.scatter(c[lonely, 0], c[lonely, 1], s=260, facecolors="none", edgecolors=CUT, linewidths=1.6, zorder=3)
+        for i in lonely:
+            ax.annotate("cut off", (c[i, 0], c[i, 1]), textcoords="offset points", xytext=(9, -12), color=CUT,
+                        fontsize=7.5, zorder=4, path_effects=STROKE)
     if names:
         for i in NAMED:
             ax.annotate(ANCHORS[i][0], (c[i, 0], c[i, 1]), textcoords="offset points", xytext=(5, 4),
@@ -145,6 +156,12 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
         ax.text(0.0, -0.02, note, transform=ax.transAxes, color=MUTED, fontsize=8.5, va="top")
 
 
+def cut_off(cities: int, edges: np.ndarray, shown: np.ndarray) -> list[int]:
+    """Return the cities that touch no visible tube."""
+    touched = set(edges[shown].ravel().tolist())
+    return [i for i in range(cities) if i not in touched]
+
+
 def how_to_read(fig: Any, left: float, bottom: float, width: float, scale: float) -> None:
     """
     Draw the key under the map: what a dot is, what a line is, and a bar from thin to thick tubes.
@@ -154,7 +171,7 @@ def how_to_read(fig: Any, left: float, bottom: float, width: float, scale: float
     fig.text(left, bottom + 0.052, "How to read this map", color=INK, fontsize=9, fontweight="bold", va="center")
     fig.add_artist(Line2D([left + 0.006], [bottom + 0.026], marker="o", markersize=5.5, color=CITY,
                           markeredgecolor=DISH, linestyle="none", transform=fig.transFigure))
-    fig.text(left + 0.02, bottom + 0.026, "a city with food (Tokyo is the large dot)", color=MUTED, fontsize=8,
+    fig.text(left + 0.02, bottom + 0.026, "a city with food (the large dot has the most)", color=MUTED, fontsize=8,
              va="center")
     bar_left, bar_width = left + 0.48, width - 0.48
     steps = 24
@@ -181,13 +198,15 @@ def frame_counts(frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduct
 
 
 def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path, subtitle: str = "",
-              fps: int = 15, hold: int = 45) -> None:
+              fps: int = 15, hold: int = 45, food_moves: tuple[int, int] | None = None) -> None:
     """
     Render every frame of a run on the map, with an explanation a stranger can follow, and join them into an MP4.
 
     Each frame carries a headline, one sentence on what is happening, live counts (the round or time, the tubes
     left, and their total length against the shortest network linking every city), the map with its water named
     and a scale bar, and a key.
+
+    ``food_moves`` is (round, city): from that round on the large dot is that city, and the counts say so.
     """
     graphs = np.load(step2 / "graphs.npz")
     mesh = "mesh" in frames_file.name
@@ -205,9 +224,13 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
         for k, (d, t) in enumerate(zip(frames, times, strict=True)):
             fig = plt.figure(figsize=(7.2, 8.8), dpi=150, facecolor=DISH)
             ax = fig.add_axes((0.03, 0.135, 0.94, 0.69))
-            draw(ax, frame, points, edges, d, full=full)
+            moved_to = food_moves[1] if food_moves is not None and int(t) >= food_moves[0] else None
+            draw(ax, frame, points, edges, d, full=full, food=TOKYO if moved_to is None else moved_to)
             alive, ratio = frame_counts(frame, points, edges, d, full, mst_length)
             clock = f"Round {int(t)} of {len(times) - 1}" if rounds else f"Time {t:,.0f}"
+            if moved_to is not None and food_moves is not None:
+                fig.text(0.05, 0.836, f"Most of the food is now at {ANCHORS[moved_to][0]} (moved at round "
+                         f"{food_moves[0]}; the cities were not told).", color=INK, fontsize=8.5, va="center")
             fig.text(0.05, 0.965, title, color=INK, fontsize=13.5, fontweight="bold", va="top")
             if subtitle:
                 fig.text(0.05, 0.928, subtitle, color=MUTED, fontsize=9, va="top", wrap=True)
@@ -332,6 +355,7 @@ def main() -> int:
     t.add_argument("--title", default="")
     t.add_argument("--coast", type=Path, required=True)
     t.add_argument("--subtitle", default="")
+    t.add_argument("--food-moves", nargs=2, type=int, metavar=("ROUND", "CITY"), default=None)
     c = sub.add_parser("compare")
     c.add_argument("step1", type=Path)
     c.add_argument("step2", type=Path)
@@ -342,7 +366,8 @@ def main() -> int:
     b.add_argument("out", type=Path)
     args = parser.parse_args()
     if args.command == "timelapse":
-        timelapse(args.step2, args.frames, args.out, args.title, args.coast, args.subtitle)
+        timelapse(args.step2, args.frames, args.out, args.title, args.coast, args.subtitle,
+                  food_moves=tuple(args.food_moves) if args.food_moves else None)
     elif args.command == "compare":
         compare(args.step1, args.step2, args.out, args.coast)
     else:
