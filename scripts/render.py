@@ -28,6 +28,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.collections import LineCollection
 
+from slime_mould.networks import onto_cities
+
 DISH = "#1d2326"
 TUBE = "#f2c230"
 CITY = "#f4f1e8"
@@ -84,7 +86,7 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, fps: int = 
             fig = plt.figure(figsize=(7.2, 8.1), dpi=150, facecolor=DISH)
             ax = fig.add_axes((0.04, 0.06, 0.92, 0.82))
             clock = f"round {int(t)} of {len(times) - 1}" if rounds else f"t = {t:,.0f}"
-            draw(ax, points, edges, d, cities, full=float(frames[0].max()))
+            draw(ax, points, edges, d, cities, full=float(frames[-1].max()))
             fig.text(0.05, 0.955, title, color=INK, fontsize=13, va="top")
             fig.text(0.05, 0.915, clock, color=MUTED, fontsize=11, va="top")
             fig.text(0.05, 0.03, "Cities from Tero et al., Science 2010, Fig. 2. Tokyo is the large dot.",
@@ -121,12 +123,7 @@ def compare(step1: Path, step2: Path, out: Path) -> None:
     fig, axes = plt.subplots(2, 3, figsize=(13.5, 10.2), dpi=150, facecolor=DISH)
     for key, ax, title in (("D", axes[0][0], "Tokyo rail network"), ("C", axes[0][1], "A real slime mould")):
         n = nets["networks"][key]
-        pts = np.array(n["points"])
-        own = pts[:33]
-        # Map the panel's own city positions onto the canonical ones by a least-squares shift and scale.
-        a = np.column_stack([own.reshape(-1), np.tile([1.0, 0.0], 33), np.tile([0.0, 1.0], 33)])
-        (s, dx, dy), *_ = np.linalg.lstsq(a, cities.reshape(-1), rcond=None)
-        pts = pts * s + [dx, dy]
+        pts = onto_cities(np.array(n["points"]), cities)
         edges = np.array([[int(i), int(j)] for i, j, _ in n["links"]])
         draw(ax, pts, edges, np.ones(len(edges)), cities, title, scores(
             {"TL_MST": checks[key]["TL_MST"], "MD_MST": checks[key]["MD_MST"], "FT": checks[key]["FT"]}), scale=1.0)

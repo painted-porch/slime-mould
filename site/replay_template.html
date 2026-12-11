@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Slime Mould Replay</title>
+<link rel="icon" href="data:,">
 <style>
 :root {
   --dish: #1d2326; --panel: #252c30; --tube: #f2c230; --city: #f4f1e8; --ink: #e8e4d8; --muted: #9aa3a6;
@@ -15,9 +16,10 @@ main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 40px; }
 h1 { font-size: 24px; font-weight: 600; margin: 0 0 6px; }
 .lede { color: var(--muted); margin: 0 0 18px; max-width: 70ch; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-@media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.stage, aside { min-width: 0; }
 .stage { background: var(--panel); border-radius: 10px; padding: 12px; }
-canvas { width: 100%; height: auto; display: block; border-radius: 6px; background: var(--dish); }
+canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 60vh; margin: 0 auto; aspect-ratio: 1 / 1; border-radius: 6px; background: var(--dish); }
 .clock { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; margin: 8px 2px 4px; }
 .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 button { background: var(--line); color: var(--ink); border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }

@@ -24,10 +24,20 @@ The code reaches Marcus only through its public tools, by way of [marcus-toolkit
 | Step | What | State |
 | --- | --- | --- |
 | 1 | Sources: the city positions, the rail network, the measures | done: four networks read from the paper's figure; rail and slime mould scores match the paper |
-| 2 | Reproduce the slime mould's rule and its scores; test it in about 30 large rounds | to do |
+| 2 | Reproduce the slime mould's rule and its scores; test it in about 30 large rounds | done: trends match the paper; on city links the rail-like setting matches its scores; 30 rounds work at the typical setting |
 | 3 | Rule agents deciding through a Marcus board | to do |
 | 4 | AI agents | to do |
 
 ## Licence
 
 MIT, see `LICENSE`.
+
+## Pictures and time lapses
+
+```bash
+.venv/bin/python scripts/step1_extract_networks.py PAPER.pdf STEP1_DIR
+.venv/bin/python scripts/step2_rule.py STEP1_DIR STEP2_DIR
+.venv/bin/python scripts/render.py timelapse STEP2_DIR STEP2_DIR/frames-mesh-g1.15-i0.20.npz OUT.mp4 --title "..."
+.venv/bin/python scripts/render.py compare STEP1_DIR STEP2_DIR OUT.png
+.venv/bin/python site/build_replay.py STEP1_DIR STEP2_DIR OUT.html
+```

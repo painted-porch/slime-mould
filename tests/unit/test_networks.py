@@ -5,7 +5,7 @@ Unit tests for the network measures (no files, no server).
 import numpy as np
 import pytest
 
-from slime_mould.networks import Network, city_network, delaunay_pairs, mst_pairs, score
+from slime_mould.networks import Network, city_network, delaunay_pairs, mst_pairs, onto_cities, score
 
 pytestmark = pytest.mark.unit
 
@@ -65,3 +65,13 @@ class TestMeasures:
     def test_delaunay_of_a_rectangle_has_five_links(self) -> None:
         """Four sides and one diagonal."""
         assert len(delaunay_pairs(CORNERS)) == 5
+
+
+class TestOntoCities:
+    """Test suite for placing a drawn network on the standard city positions."""
+
+    def test_cities_land_exactly_and_junctions_follow(self) -> None:
+        """A panel drawn at twice the size and shifted: cities land on the standard spots, a junction maps too."""
+        drawn = np.vstack([CORNERS * 2 + 5, [[8.0, 9.0]]])
+        placed = onto_cities(drawn, CORNERS)
+        assert np.allclose(placed, np.vstack([CORNERS, [[1.5, 2.0]]]))

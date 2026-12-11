@@ -170,3 +170,21 @@ def score(network: Network, cities: NDArray[np.float64]) -> Scores:
     return Scores(network.total_length() / mst.total_length(),
                   network.mean_city_distance() / mst.mean_city_distance(),
                   network.fault_tolerance())
+
+
+def onto_cities(points: NDArray[np.float64], cities: NDArray[np.float64]) -> NDArray[np.float64]:
+    """
+    Return a drawn network's points placed on the standard city positions.
+
+    A panel of the paper's figure draws the same cities at slightly different places. Its first
+    ``len(cities)`` points are its cities in the standard order: they are moved to the standard positions, and
+    its junctions are moved by the affine map that best carries its cities onto the standard ones, so every
+    line still ends on its city.
+    """
+    k = len(cities)
+    own = np.column_stack([points[:k], np.ones(k)])
+    affine, *_ = np.linalg.lstsq(own, cities, rcond=None)
+    out: NDArray[np.float64] = np.column_stack([points, np.ones(len(points))]) @ affine
+    out[:k] = cities
+    return out
+

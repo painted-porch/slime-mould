@@ -4,8 +4,8 @@ Build the replay page from step 1's networks and step 2's recorded runs.
 The page shows four runs of the slime mould's rule frame by frame, the rail
 network as an overlay, and the finished networks' scores beside the rail
 network's and the real slime mould's. Each frame stores every tube's drawn
-width as one byte: the square root of its conductivity over the run's first
-frame's largest, as in the time lapses.
+width as one byte: the square root of its conductivity over the run's last
+frame's largest, as in the time lapses, so the surviving tubes are drawn full width.
 
 Usage
 -----
@@ -22,6 +22,8 @@ from typing import Any
 
 import numpy as np
 
+from slime_mould.networks import onto_cities
+
 HERE = Path(__file__).resolve().parent
 TOKYO = 15
 RUNS = (
@@ -30,13 +32,6 @@ RUNS = (
     ("city-links", 1.80, 2.00, "City-to-city links, small steps", "steps"),
     ("rounds", 1.80, 2.00, "City-to-city links, 30 rounds (what agents will do)", "rounds"),
 )
-
-
-def fit_onto(own: np.ndarray, cities: np.ndarray) -> tuple[float, float, float]:
-    """Return the shift and scale that best map a panel's own city positions onto the canonical ones."""
-    a = np.column_stack([own.reshape(-1), np.tile([1.0, 0.0], len(own)), np.tile([0.0, 1.0], len(own))])
-    (s, dx, dy), *_ = np.linalg.lstsq(a, cities.reshape(-1), rcond=None)
-    return float(s), float(dx), float(dy)
 
 
 def main() -> int:
@@ -52,13 +47,12 @@ def main() -> int:
     graphs = np.load(args.step2 / "graphs.npz")
     cities = graphs["cities"]
     rail = nets["networks"]["D"]
-    rail_points = np.array(rail["points"])
-    s, dx, dy = fit_onto(rail_points[: len(cities)], cities)
+    rail_points = onto_cities(np.array(rail["points"]), cities)
     data: dict[str, Any] = {
         "cities": cities.round(3).tolist(), "tokyo": TOKYO,
         "graphs": {"mesh": {"points": graphs["mesh_points"].round(3).tolist(), "edges": graphs["mesh_edges"].tolist()},
                    "city-links": {"points": cities.round(3).tolist(), "edges": graphs["city_edges"].tolist()}},
-        "rail": {"points": (rail_points * s + [dx, dy]).round(3).tolist(),
+        "rail": {"points": rail_points.round(3).tolist(),
                  "links": [[int(i), int(j)] for i, j, _ in rail["links"]]},
         "runs": [], "scores": []}
     data["scores"].append({"name": "Tokyo rail network", "TL": checks["D"]["TL_MST"], "MD": checks["D"]["MD_MST"],
@@ -69,10 +63,10 @@ def main() -> int:
         frames_file = args.step2 / f"frames-{kind}-g{gamma:.2f}-i{flow:.2f}.npz"
         loaded = np.load(frames_file)
         frames = loaded["frames"].astype(np.float64)
-        full = float(frames[0].max())
+        full = float(frames[-1].max())
         widths = np.rint(255 * np.sqrt(np.clip(frames, 0, full) / full)).astype(np.uint8)
         graph = "mesh" if kind == "mesh" else "city-links"
-        data["runs"].append({"name": f"{name} (gamma {gamma:.2f}, I0 {flow:.2f})", "short": name, "graph": graph,
+        data["runs"].append({"name": name, "short": f"gamma {gamma:.2f}, I0 {flow:.2f}", "graph": graph,
                              "rounds": part == "rounds", "t": [round(float(t), 1) for t in loaded["t"]],
                              "frames": base64.b64encode(widths.tobytes()).decode()})
         row = next(r for r in rows if r["part"] == part and r["graph"] == graph and r["gamma"] == gamma
