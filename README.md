@@ -25,7 +25,7 @@ The code reaches Marcus only through its public tools, by way of [marcus-toolkit
 | --- | --- | --- |
 | 1 | Sources: the city positions, the rail network, the measures | done: four networks read from the paper's figure; rail and slime mould scores match the paper |
 | 2 | Reproduce the slime mould's rule and its scores; test it in about 30 large rounds | done: trends match the paper; on city links the rail-like setting matches its scores; 30 rounds work at the typical setting |
-| 3 | Rule agents deciding through a Marcus board | to do |
+| 3 | Rule agents deciding through a Marcus board | done: 30 of 30 rounds identical with and without the board; reads slow from 0.2 s to 4.6 s as the board fills |
 | 4 | AI agents | to do |
 
 ## Licence
