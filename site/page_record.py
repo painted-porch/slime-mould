@@ -166,8 +166,8 @@ def render(f: dict[str, Any], fonts: str, draft: str) -> str:
 </ul>""")
 
     parts.append("""<h2>Method and limits</h2>
-<p>The simulation follows the flow and growth rule of Tero et al. (2010) on the 33 cities its figure marks, with the possible tubes limited to neighbouring cities joined over land (75 tubes). City positions were read from the paper's figure and placed on a map by fitting 18 cities whose locations are known. The board is a Marcus kernel, version 0.4.0, reached only through its public tools. The code is in a private repository, painted-porch/slime-mould. Most settings ran once, so differences between them are a first look, not a count. Only the moving-food colonies were judged by a rule fixed before they ran.</p>
-<div class="links"><a class="plink go" href="./">← The story</a><a class="plink" href="https://github.com/painted-porch/marcus" target="_blank" rel="noopener">Marcus on GitHub ↗</a></div>""")
+<p>The simulation follows the flow and growth rule of Tero et al. (2010) on the 33 cities its figure marks, with the possible tubes limited to neighbouring cities joined over land (75 tubes). City positions were read from the paper's figure and placed on a map by fitting 18 cities whose locations are known. The board is a Marcus kernel, version 0.4.0, reached only through its public tools. The code is public at <a href="https://github.com/painted-porch/slime-mould" target="_blank" rel="noopener">painted-porch/slime-mould</a>. Most settings ran once, so differences between them are a first look, not a count. Only the moving-food colonies were judged by a rule fixed before they ran.</p>
+<div class="links"><a class="plink go" href="./">← The story</a><a class="plink" href="https://github.com/painted-porch/slime-mould" target="_blank" rel="noopener">The code ↗</a><a class="plink" href="https://github.com/painted-porch/marcus" target="_blank" rel="noopener">Marcus on GitHub ↗</a></div>""")
 
     body = "\n".join(parts)
     return f"""<!doctype html>

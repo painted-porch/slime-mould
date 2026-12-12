@@ -117,7 +117,7 @@ DOTS_JS = r"""(function(){
 DRAFT = '<p class="draft">DRAFT. Not for publication. Built __BUILT__ from slime-mould __COMMIT__.</p>'
 
 #: The house head tags of the published pages, in place of the draft's ``noindex``.
-TITLE = "A slime mould with no brain grew a rail network to rival Tokyo's. So did 33 AI agents that never spoke."
+TITLE = "Can AI agents be as smart as a slime mould? Yes. Smarter, not yet."
 SUMMARY = ("Thirty-three copies of an AI model, each seeing only its own tubes on a shared board, grew almost exactly "
            "the network a slime mould grows between the cities around Tokyo. Scramble what the board told them and "
            "they cut a city off. Every run is on the record.")

@@ -16,7 +16,8 @@ Nothing is published until he says so.
 3. Paste `site/front-page-card.html` into `~/dev/marcus-site/index.html` after Piano Movers' card, and add a nav link.
 4. Commit there with `PRE_COMMIT_ALLOW_NO_CONFIG=1` and the message `Slime Mould: <one sentence>`, push without force, and check that every page returns 200.
 
-## Open questions for Larry before publishing
+## Decided by Larry, 2026-12-12
 
-- The headline (two alternatives are in the session notes).
-- Whether the code repository stays private; the pages name it but do not link it.
+- The headline is "Can AI agents be as smart as a slime mould? Yes. Smarter, not yet."
+- The code repository is public, and both pages link it.
+- Publishing waits on his review and his go.

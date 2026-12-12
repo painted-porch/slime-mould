@@ -8,8 +8,8 @@ import html
 from typing import Any
 
 #: The headline, in two parts: the claim, then the turn (drawn in the accent).
-HEADLINE = ("A slime mould with no brain grew a rail network to rival Tokyo's.",
-            "So did 33 AI agents that never spoke.")
+HEADLINE = ("Can AI agents be as smart as a slime mould?",
+            "Yes. Smarter, not yet.")
 
 
 def money(usd: float) -> str:
@@ -87,6 +87,7 @@ def panels(f: dict[str, Any], prompt: str) -> str:
     <div class="ledg-sub"><b>Picture a map of the cities around Tokyo, with a possible tube between every pair of neighbours.</b> Each city is run by an AI agent, which is one copy of an AI model making its own choices. Each round, an agent sees only its own tubes and how much food flowed through each. It chooses how thick each one should be. A thick tube moves food easily but costs material. A tube that both of its cities let go dies. Nobody can talk, and nobody sees the whole map.</div>
     <div class="ledg-stat"><span class="ledg-num green">{local['shared']} of {s4['rule_tubes']}</span><span class="ledg-cap">tubes of the slime mould's own network were the ones the AI agents kept. Their network used less tube than Tokyo's railways and gave trips about as short.</span></div>
     <div class="ledg-sub">Then I scrambled what the board told them about the flows, and changed nothing else. The same agents kept {shuffled['tubes']} tubes and cut {html.escape(cut_city)} off from everything. Whatever the agents knew, the network came from what the board told them.</div>
+    <div class="ledg-sub"><b>Smarter would take teamwork, and that is where they stopped.</b> I set two tests of whether the agents could build on one another's work through the board. They never waited for it. In the first round, nearly every agent asked for every tube at once.</div>
   </div>
 </div></section>""")
 
@@ -214,6 +215,7 @@ def panels(f: dict[str, Any], prompt: str) -> str:
       <a class="plink go" href="record.html">The record: every run and its cost →</a>
       <a class="plink" href="../piano-movers/">Piano Movers →</a>
       <a class="plink" href="../the-first-pellet/">The First Pellet →</a>
+      <a class="plink" href="https://github.com/painted-porch/slime-mould" target="_blank" rel="noopener">The code ↗</a>
       <a class="plink" href="https://github.com/painted-porch/marcus" target="_blank" rel="noopener">Marcus on GitHub ↗</a>
     </div>
     <p class="foot" style="margin-top:14px">The time lapses are drawn from each run's own record of every round. Coastline: Natural Earth. The models are Anthropic's Claude Haiku 5.5 and, in price checks only, Claude Sonnet 5.5, called through the public API as shipped. Anthropic took no part in this work, and nothing here implies its endorsement. All the model calls behind this page cost {money(f['spend']['total'])} together. Contact: <a href="mailto:info@graylabs.ai">info@graylabs.ai</a>.</p>
