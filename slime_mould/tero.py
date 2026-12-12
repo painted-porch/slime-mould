@@ -31,9 +31,13 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import coo_matrix, identity
+from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import spsolve
 
 from slime_mould.networks import Network
+
+#: Below this a tube's flow is the solver's leak to ground, not flow (used with ``connected_only``).
+LEAK_FLOW = 1e-9
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,10 @@ class TeroNetwork:
         self.average = self.conductivity.copy()
         self.memory = 1000
         self.t = 0.0
+        #: When set, :meth:`expected_all` counts only source-sink pairs that built tubes (conductivity above 0)
+        #: join, so a food source not yet reached sends no flow. Off by default: the earlier tasks keep the tiny
+        #: leak's flow on a cut-off city exactly as they were run.
+        self.connected_only = False
 
     def flux(self, source: int, sink: int) -> NDArray[np.float64]:
         """
@@ -161,20 +169,36 @@ class TeroNetwork:
         Return each tube's mean ``f(|Q|)``, mean ``|Q|`` and mean ``Q**2`` over every source-sink pair.
 
         The mean squared flow sets the work needed to push the flow through a tube: ``Q**2 L / D`` per pair.
+        With :attr:`connected_only` set, a pair that built tubes do not join is skipped.
         """
         response = np.zeros(len(self.edges))
         flow = np.zeros(len(self.edges))
         square = np.zeros(len(self.edges))
         w = self.weights
+        part = self._parts() if self.connected_only else None
         for a in range(len(self.food)):
             for b in range(a + 1, len(self.food)):
+                if part is not None and part[self.food[a]] != part[self.food[b]]:
+                    continue
                 chance = w[a] * w[b] / (1 - w[a]) + w[b] * w[a] / (1 - w[b])
                 q = np.abs(self.flux(self.food[a], self.food[b]))
+                if part is not None:
+                    # A dead-end tube carries no flow; the solver's tiny leak to ground leaves about 1e-12 there.
+                    q[q < LEAK_FLOW] = 0.0
                 g = q ** self.params.gamma
                 response += chance * g / (1.0 + g)
                 flow += chance * q
                 square += chance * q * q
         return response, flow, square
+
+    def _parts(self) -> NDArray[np.int32]:
+        """Return each node's connected part over the built tubes (conductivity above 0)."""
+        built = self.conductivity > 0
+        n = len(self.points)
+        graph = coo_matrix((np.ones(int(built.sum())), (self.edges[built, 0], self.edges[built, 1])), shape=(n, n))
+        _, labels = connected_components(graph, directed=False)
+        out: NDArray[np.int32] = labels
+        return out
 
     def round(self, dt: float) -> None:
         """

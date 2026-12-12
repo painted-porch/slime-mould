@@ -86,6 +86,9 @@ class Colony:
         are not told; they see only the flows change.
     shift_weights : list of float or None
         Each city's food weight after the shift.
+    regrow : frozenset of Link
+        Candidate tubes: one whose average falls below :data:`slime_mould.cities.DEAD_BELOW` is unbuilt
+        (conductivity 0) rather than dead, is still shown, and is built again when its average reaches it.
     """
 
     view: str
@@ -95,6 +98,7 @@ class Colony:
     still_rounds: int = 3
     shift_round: int | None = None
     shift_weights: list[float] | None = None
+    regrow: frozenset[Link] = frozenset()
 
 
 @dataclass
@@ -128,12 +132,19 @@ class AIRounds:
         The shuffles of the shuffled-flow null.
     workers : int
         Calls made at once.
+    prompter : callable, optional
+        Builds the question a city is asked (``view, city, round, rounds, tubes, lengths``); by default
+        :func:`slime_mould.cities.city_prompt`.
+    on_read : callable, optional
+        Given the round and the world's read of every tube (with each city's choice) once a round's choices are in.
     """
 
     def __init__(self, net: TeroNetwork, world: LinkBoard, cities: Sequence[LinkBoard], decider: Decider,
-                 colony: Colony, lengths: dict[Link, float], rng: np.random.Generator, workers: int = 16) -> None:
+                 colony: Colony, lengths: dict[Link, float], rng: np.random.Generator, workers: int = 16,
+                 prompter: Callable[[str, int, int, int, dict[Link, TubeReading], dict[Link, float]], str] = city_prompt,
+                 on_read: Callable[[int, dict[Link, TubeReading]], None] | None = None) -> None:
         self.net, self.world, self.cities, self.decider, self.colony = net, world, cities, decider, colony
-        self.lengths, self.rng = lengths, rng
+        self.lengths, self.rng, self.prompter, self.on_read = lengths, rng, prompter, on_read
         self.links: list[Link] = [(int(a), int(b)) for a, b in net.edges]
         self.alive = np.ones(len(self.links), dtype=bool)
         self.pool = ThreadPoolExecutor(max_workers=workers)
@@ -150,7 +161,7 @@ class AIRounds:
         own = sorted(link for link in tubes if city in link)
         if not own:
             return CityDecision({}, [], {"city": city, "round": round_, "skipped": "no living tubes"})
-        prompt = city_prompt(self.colony.view, city, round_, self.colony.rounds, tubes, self.lengths)
+        prompt = self.prompter(self.colony.view, city, round_, self.colony.rounds, tubes, self.lengths)
         decision = self.decider.decide(prompt, self.colony.view, city, own, tubes, self.lengths, round_)
         for link in own:
             current = 10.0 * (tubes[link].conductivity or 0.0)
@@ -185,6 +196,8 @@ class AIRounds:
                            0.0, float(shown_flow[k]), float(material[k]), float(shown_work[k])) for k in living])
         decisions = self._all([partial(self._city_turn, c, round_, since) for c in range(len(self.cities))])
         tubes = self.world.read(since, round_)
+        if self.on_read is not None:
+            self.on_read(round_, tubes)
         before = self.net.conductivity.copy()
         spread = 0.0
         for k in living:
@@ -196,7 +209,8 @@ class AIRounds:
             spread = max(spread, abs(a - b) * 10.0)
             value = (a + b) / 2.0
             if 10.0 * value < DEAD_BELOW:
-                self.alive[k] = False
+                if link not in self.colony.regrow:
+                    self.alive[k] = False
                 value = 0.0
             self.net.conductivity[k] = value
         self.net.average = self.net.conductivity.copy()

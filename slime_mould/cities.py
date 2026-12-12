@@ -81,7 +81,7 @@ as low as possible.
 Answer exactly in the form asked."""
 
 
-GOALS = ("default", "tolerant")
+GOALS = ("default", "tolerant", "chain")
 TOLERANT_FRAMED = ("The network must also keep every city reachable if any single tube fails.")
 TOLERANT_ABSTRACT = ("The network must also keep every node reachable if any single link fails.")
 
@@ -107,6 +107,12 @@ def system_prompt(view: str, goal: str = "default") -> str:
         anchor = "as low as possible."
         extra = TOLERANT_ABSTRACT if view == "ablation" else TOLERANT_FRAMED
         text = text.replace(anchor, f"{anchor} {extra}", 1)
+    if goal == "chain":
+        if view == "ablation":
+            raise ValueError("the chain task has no abstract wording")
+        from slime_mould.chain import CHAIN_TEXT
+
+        text = text.replace("as low as possible.", f"as low as possible.\n\n{CHAIN_TEXT}", 1)
     return text
 
 
@@ -234,6 +240,10 @@ class ScriptedCity:
         for link in own:
             r = tubes[link]
             t = 10.0 * (r.conductivity or 0.0)
+            if t > 0 and r.material and r.work == 0.0:
+                # A built tube that carries no flow at all (a route not yet joined to food): let it go.
+                out[link] = 0.0
+                continue
             if not r.material or not r.work or t <= 0:
                 out[link] = t
                 continue

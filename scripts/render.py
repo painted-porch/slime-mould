@@ -37,6 +37,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 
+from slime_mould.chain import EMPTY, FOOD, ROUTE, place_route
 from slime_mould.geo import ANCHORS, coastline, fit, plane
 from slime_mould.networks import city_network, mst_pairs, onto_cities
 
@@ -86,7 +87,7 @@ class MapFrame:
 
 def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conductivity: np.ndarray,
          title: str = "", note: str = "", scale: float = 3.2, full: float = 1.0, names: bool = True,
-         geography: bool = True, food: int = TOKYO) -> None:
+         geography: bool = True, food: int = TOKYO, empty: tuple[int, ...] = (), new_food: int | None = None) -> None:
     """
     Draw one network on the map: coastline and water names, tubes by thickness, then the cities.
 
@@ -105,6 +106,10 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
         Name the water and draw a 50 km scale bar.
     food : int
         The city with the most food, drawn as the large dot (Tokyo, until the food moves).
+    empty : tuple of int
+        Places with no food (the chain task's route), drawn as small hollow dots and never ringed.
+    new_food : int or None
+        The chain task's new food source, labelled; ringed as "not reached" while no tube joins it.
     """
     ax.set_facecolor(DISH)
     for piece in frame.coast:
@@ -122,15 +127,22 @@ def draw(ax: Any, frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduc
     ax.add_collection(LineCollection([segments[i] for i in order], linewidths=0.3 + scale * radius[shown][order],
                                      colors=THICKNESS_COLOURS(radius[shown][order]), capstyle="round", zorder=2))
     c = frame.cities
+    fed = np.array([i for i in range(len(c)) if i not in empty])
     sizes = np.full(len(c), 30.0)
     sizes[food] = 95.0
-    ax.scatter(c[:, 0], c[:, 1], s=sizes, c=CITY, edgecolors=DISH, linewidths=1.0, zorder=3)
-    lonely = cut_off(len(c), edges, shown)
+    ax.scatter(c[fed, 0], c[fed, 1], s=sizes[fed], c=CITY, edgecolors=DISH, linewidths=1.0, zorder=3)
+    if empty:
+        hollow = list(empty)
+        ax.scatter(c[hollow, 0], c[hollow, 1], s=22, facecolors=DISH, edgecolors=CITY, linewidths=1.0, zorder=3)
+    lonely = [i for i in cut_off(len(c), edges, shown) if i not in empty]
     if lonely:
         ax.scatter(c[lonely, 0], c[lonely, 1], s=260, facecolors="none", edgecolors=CUT, linewidths=1.6, zorder=3)
         for i in lonely:
-            ax.annotate("cut off", (c[i, 0], c[i, 1]), textcoords="offset points", xytext=(9, -12), color=CUT,
-                        fontsize=7.5, zorder=4, path_effects=STROKE)
+            ax.annotate("not reached" if i == new_food else "cut off", (c[i, 0], c[i, 1]), textcoords="offset points",
+                        xytext=(12, -12) if i == new_food else (9, -12), color=CUT, fontsize=7.5, zorder=4, path_effects=STROKE)
+    if new_food is not None:
+        ax.annotate("new food", (c[new_food, 0], c[new_food, 1]), textcoords="offset points", xytext=(12, 2),
+                    color=INK, fontsize=7.5, zorder=4, path_effects=STROKE)
     if names:
         for i in NAMED:
             ax.annotate(ANCHORS[i][0], (c[i, 0], c[i, 1]), textcoords="offset points", xytext=(5, 4),
@@ -162,12 +174,17 @@ def cut_off(cities: int, edges: np.ndarray, shown: np.ndarray) -> list[int]:
     return [i for i in range(cities) if i not in touched]
 
 
-def how_to_read(fig: Any, left: float, bottom: float, width: float, scale: float) -> None:
+def how_to_read(fig: Any, left: float, bottom: float, width: float, scale: float, empty: bool = False) -> None:
     """
     Draw the key under the map: what a dot is, what a line is, and a bar from thin to thick tubes.
 
-    The bar samples the same colours and widths the map uses, so the key reads the map directly.
+    The bar samples the same colours and widths the map uses, so the key reads the map directly. With ``empty``
+    it also explains the hollow dot of a place with no food.
     """
+    if empty:
+        fig.add_artist(Line2D([left + 0.006], [bottom + 0.004], marker="o", markersize=4.5, color=DISH,
+                              markeredgecolor=CITY, linestyle="none", transform=fig.transFigure))
+        fig.text(left + 0.02, bottom + 0.004, "an empty place with no food", color=MUTED, fontsize=8, va="center")
     fig.text(left, bottom + 0.052, "How to read this map", color=INK, fontsize=9, fontweight="bold", va="center")
     fig.add_artist(Line2D([left + 0.006], [bottom + 0.026], marker="o", markersize=5.5, color=CITY,
                           markeredgecolor=DISH, linestyle="none", transform=fig.transFigure))
@@ -198,7 +215,7 @@ def frame_counts(frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduct
 
 
 def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path, subtitle: str = "",
-              fps: int = 15, hold: int = 45, food_moves: tuple[int, int] | None = None) -> None:
+              fps: int = 15, hold: int = 45, food_moves: tuple[int, int] | None = None, chain: bool = False) -> None:
     """
     Render every frame of a run on the map, with an explanation a stranger can follow, and join them into an MP4.
 
@@ -207,6 +224,8 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
     and a scale bar, and a key.
 
     ``food_moves`` is (round, city): from that round on the large dot is that city, and the counts say so.
+    ``chain`` draws the chain task (M-0228): the four new places north of city 23 and the route's four tubes, which
+    are the last four in the frames, and says each frame whether the route is complete.
     """
     graphs = np.load(step2 / "graphs.npz")
     mesh = "mesh" in frames_file.name
@@ -214,6 +233,10 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
     edges = graphs["mesh_edges"] if mesh else graphs["city_edges"]
     frame = MapFrame(graphs["cities"], coast)
     mst_length = city_network(graphs["cities"], mst_pairs(graphs["cities"])).total_length()
+    if chain:
+        points = np.vstack([points, place_route(graphs["cities"])])
+        edges = np.vstack([edges, np.array(ROUTE)])
+        frame.cities = frame.project(points)
     data = np.load(frames_file)
     frames, times = data["frames"].astype(np.float64), data["t"]
     rounds = "rounds" in frames_file.name
@@ -225,7 +248,13 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
             fig = plt.figure(figsize=(7.2, 8.8), dpi=150, facecolor=DISH)
             ax = fig.add_axes((0.03, 0.135, 0.94, 0.69))
             moved_to = food_moves[1] if food_moves is not None and int(t) >= food_moves[0] else None
-            draw(ax, frame, points, edges, d, full=full, food=TOKYO if moved_to is None else moved_to)
+            draw(ax, frame, points, edges, d, full=full, food=TOKYO if moved_to is None else moved_to,
+                 empty=EMPTY if chain else (), new_food=FOOD if chain else None)
+            if chain:
+                status = ("The route to the new food is complete: food flows to it." if bool((d[-4:] > 0).all())
+                          else f"The new food is not reached: {int((d[-4:] > 0).sum())} of the route's 4 tubes "
+                               f"are built.")
+                fig.text(0.05, 0.836, status, color=INK, fontsize=8.5, va="center")
             alive, ratio = frame_counts(frame, points, edges, d, full, mst_length)
             clock = f"Round {int(t)} of {len(times) - 1}" if rounds else f"Time {t:,.0f}"
             if moved_to is not None and food_moves is not None:
@@ -236,9 +265,12 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
                 fig.text(0.05, 0.928, subtitle, color=MUTED, fontsize=9, va="top", wrap=True)
             fig.text(0.05, 0.858, f"{clock}   ·   {alive:,} of {total:,} tubes left   ·   total length {ratio:.1f} × "
                      f"the shortest possible network", color=INK, fontsize=9, va="center")
-            how_to_read(fig, 0.05, 0.05, 0.9, 3.2)
+            how_to_read(fig, 0.05, 0.05, 0.9, 3.2, empty=chain)
             fig.text(0.05, 0.015, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 "
                      "recognised cities. Coastline: Natural Earth.", color=MUTED, fontsize=6.8, va="bottom")
+            if chain:
+                fig.text(0.05, 0.002, "The four northern places are invented for this task.", color=MUTED,
+                         fontsize=6.8, va="bottom")
             fig.savefig(work / f"f{k:05d}.png", facecolor=DISH)
             plt.close(fig)
         last = len(frames) - 1
@@ -356,6 +388,7 @@ def main() -> int:
     t.add_argument("--coast", type=Path, required=True)
     t.add_argument("--subtitle", default="")
     t.add_argument("--food-moves", nargs=2, type=int, metavar=("ROUND", "CITY"), default=None)
+    t.add_argument("--chain", action="store_true", help="the chain task: draw the new places and the route")
     c = sub.add_parser("compare")
     c.add_argument("step1", type=Path)
     c.add_argument("step2", type=Path)
@@ -367,7 +400,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "timelapse":
         timelapse(args.step2, args.frames, args.out, args.title, args.coast, args.subtitle,
-                  food_moves=tuple(args.food_moves) if args.food_moves else None)
+                  food_moves=tuple(args.food_moves) if args.food_moves else None, chain=args.chain)
     elif args.command == "compare":
         compare(args.step1, args.step2, args.out, args.coast)
     else:
