@@ -37,7 +37,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.lines import Line2D
 
-from slime_mould.chain import EMPTY, FOOD, ROUTE, place_route
+from slime_mould.chain import CANDIDATES, FAR, PLACES, place_branches
 from slime_mould.geo import ANCHORS, coastline, fit, plane
 from slime_mould.networks import city_network, mst_pairs, onto_cities
 
@@ -215,7 +215,8 @@ def frame_counts(frame: MapFrame, points: np.ndarray, edges: np.ndarray, conduct
 
 
 def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path, subtitle: str = "",
-              fps: int = 15, hold: int = 45, food_moves: tuple[int, int] | None = None, chain: bool = False) -> None:
+              fps: int = 15, hold: int = 45, food_moves: tuple[int, int] | None = None,
+              food_branch: int | None = None) -> None:
     """
     Render every frame of a run on the map, with an explanation a stranger can follow, and join them into an MP4.
 
@@ -224,8 +225,9 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
     and a scale bar, and a key.
 
     ``food_moves`` is (round, city): from that round on the large dot is that city, and the counts say so.
-    ``chain`` draws the chain task (M-0228): the four new places north of city 23 and the route's four tubes, which
-    are the last four in the frames, and says each frame whether the route is complete.
+    ``food_branch`` (1 to 3) draws the branch task (M-0237): the nine new places north of city 23 and their nine
+    tubes, which are the last nine in the frames, with the food at that branch's far place, and says each frame
+    whether the food is joined.
     """
     graphs = np.load(step2 / "graphs.npz")
     mesh = "mesh" in frames_file.name
@@ -233,10 +235,15 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
     edges = graphs["mesh_edges"] if mesh else graphs["city_edges"]
     frame = MapFrame(graphs["cities"], coast)
     mst_length = city_network(graphs["cities"], mst_pairs(graphs["cities"])).total_length()
-    if chain:
-        points = np.vstack([points, place_route(graphs["cities"])])
-        edges = np.vstack([edges, np.array(ROUTE)])
+    chain = food_branch is not None
+    empty: tuple[int, ...] = ()
+    new_food = None
+    if food_branch is not None:
+        points = np.vstack([points, place_branches(graphs["cities"])])
+        edges = np.vstack([edges, np.array(CANDIDATES)])
         frame.cities = frame.project(points)
+        new_food = FAR[food_branch - 1]
+        empty = tuple(p for p in PLACES if p != new_food)
     data = np.load(frames_file)
     frames, times = data["frames"].astype(np.float64), data["t"]
     rounds = "rounds" in frames_file.name
@@ -249,11 +256,15 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
             ax = fig.add_axes((0.03, 0.135, 0.94, 0.69))
             moved_to = food_moves[1] if food_moves is not None and int(t) >= food_moves[0] else None
             draw(ax, frame, points, edges, d, full=full, food=TOKYO if moved_to is None else moved_to,
-                 empty=EMPTY if chain else (), new_food=FOOD if chain else None)
-            if chain:
-                status = ("The route to the new food is complete: food flows to it." if bool((d[-4:] > 0).all())
-                          else f"The new food is not reached: {int((d[-4:] > 0).sum())} of the route's 4 tubes "
-                               f"are built.")
+                 empty=empty, new_food=new_food)
+            if food_branch is not None:
+                new = d[-len(CANDIDATES):] > 0
+                mine = slice(3 * (food_branch - 1), 3 * food_branch)
+                others = int(new.sum() - new[mine].sum())
+                status = (f"The new food is joined along branch {food_branch}: food flows to it." if bool(new[mine].all())
+                          else f"The new food is not reached: {int(new[mine].sum())} of its branch's 3 tubes are "
+                               f"built.")
+                status += f" Tubes built on the other two branches: {others}."
                 fig.text(0.05, 0.836, status, color=INK, fontsize=8.5, va="center")
             alive, ratio = frame_counts(frame, points, edges, d, full, mst_length)
             clock = f"Round {int(t)} of {len(times) - 1}" if rounds else f"Time {t:,.0f}"
@@ -269,7 +280,7 @@ def timelapse(step2: Path, frames_file: Path, out: Path, title: str, coast: Path
             fig.text(0.05, 0.015, "Cities from Tero et al., Science 2010, Fig. 2, placed on the map by a fit to 18 "
                      "recognised cities. Coastline: Natural Earth.", color=MUTED, fontsize=6.8, va="bottom")
             if chain:
-                fig.text(0.05, 0.002, "The four northern places are invented for this task.", color=MUTED,
+                fig.text(0.05, 0.002, "The nine northern places are invented for this task.", color=MUTED,
                          fontsize=6.8, va="bottom")
             fig.savefig(work / f"f{k:05d}.png", facecolor=DISH)
             plt.close(fig)
@@ -388,7 +399,8 @@ def main() -> int:
     t.add_argument("--coast", type=Path, required=True)
     t.add_argument("--subtitle", default="")
     t.add_argument("--food-moves", nargs=2, type=int, metavar=("ROUND", "CITY"), default=None)
-    t.add_argument("--chain", action="store_true", help="the chain task: draw the new places and the route")
+    t.add_argument("--food-branch", type=int, choices=(1, 2, 3), default=None,
+                   help="the branch task: draw the nine new places, the food on this branch")
     c = sub.add_parser("compare")
     c.add_argument("step1", type=Path)
     c.add_argument("step2", type=Path)
@@ -400,7 +412,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "timelapse":
         timelapse(args.step2, args.frames, args.out, args.title, args.coast, args.subtitle,
-                  food_moves=tuple(args.food_moves) if args.food_moves else None, chain=args.chain)
+                  food_moves=tuple(args.food_moves) if args.food_moves else None, food_branch=args.food_branch)
     elif args.command == "compare":
         compare(args.step1, args.step2, args.out, args.coast)
     else:

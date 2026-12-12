@@ -11,8 +11,9 @@ Each round, in order:
    own tubes are used; material, which depends only on the tube itself, stays true.
 3. Every city reads the board once, is asked about its own tubes, and posts its chosen thickness for each. A tube
    a city fails to answer for keeps its current thickness, and the miss is recorded.
-4. The world reads the board and sets each tube to the mean of its two cities' choices; a tube whose mean falls
-   below :data:`slime_mould.cities.DEAD_BELOW` dies for good.
+4. The world reads the board and sets each tube to the mean of its two cities' choices (or, for tubes the colony
+   names, the smaller of the two or one city's alone); a tube that falls below
+   :data:`slime_mould.cities.DEAD_BELOW` dies for good, unless the colony lets it be built again.
 
 The run stops after the last round, or once no tube has changed for three rounds in a row. The voting colony
 plays one round with no flows shown and stops.
@@ -89,6 +90,11 @@ class Colony:
     regrow : frozenset of Link
         Candidate tubes: one whose average falls below :data:`slime_mould.cities.DEAD_BELOW` is unbuilt
         (conductivity 0) rather than dead, is still shown, and is built again when its average reaches it.
+    needs_both : frozenset of Link
+        Tubes that take the smaller of their two cities' choices instead of the average, so neither city can build
+        one alone.
+    one_end : tuple of (Link, int)
+        Tubes set by one named city's choice alone; the other city's choice is posted but ignored.
     """
 
     view: str
@@ -99,6 +105,8 @@ class Colony:
     shift_round: int | None = None
     shift_weights: list[float] | None = None
     regrow: frozenset[Link] = frozenset()
+    needs_both: frozenset[Link] = frozenset()
+    one_end: tuple[tuple[Link, int], ...] = ()
 
 
 @dataclass
@@ -200,6 +208,7 @@ class AIRounds:
             self.on_read(round_, tubes)
         before = self.net.conductivity.copy()
         spread = 0.0
+        one_end = dict(self.colony.one_end)
         for k in living:
             link = self.links[k]
             reading = tubes.get(link)
@@ -207,7 +216,12 @@ class AIRounds:
                 raise BoardError(f"round {round_}: tube {link} lacks a choice from both its cities")
             a, b = reading.cities[link[0]], reading.cities[link[1]]
             spread = max(spread, abs(a - b) * 10.0)
-            value = (a + b) / 2.0
+            if link in one_end:
+                value = reading.cities[one_end[link]]
+            elif link in self.colony.needs_both:
+                value = min(a, b)
+            else:
+                value = (a + b) / 2.0
             if 10.0 * value < DEAD_BELOW:
                 if link not in self.colony.regrow:
                     self.alive[k] = False

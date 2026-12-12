@@ -32,7 +32,6 @@ import step4_ai_cities as s
 
 from slime_mould.ai_rounds import material_price, network_cost, tube_costs
 from slime_mould.board import Link
-from slime_mould.chain import CHAIN_TEXT, ROUTE
 from slime_mould.cities import DEAD_BELOW, FRAMED, GOALS, TOLERANT_FRAMED, Budget, ModelCity, provider_client
 
 PLANNER = FRAMED.replace(
@@ -43,13 +42,6 @@ PLANNER = FRAMED.replace(
 _LINE = re.compile(r"(\d+)\s*-\s*(\d+)\s*:\s*(\d+(?:\.\d+)?)")
 
 
-#: The chain task (M-0228) as the planner is told it: it sets the route's tubes itself.
-PLANNER_CHAIN = CHAIN_TEXT.replace(
-    "A tube on this route exists while the average of its two ends' choices is at least 0.5;",
-    "A tube on this route exists while you set it at 0.5 or more;").replace(
-    " City 23 keeps a tube only while it carries flow, so it will not build its tube to city 33 before food flows.", "")
-
-
 def system_prompt(goal: str) -> str:
     """Return what the planner is told once."""
     if "deciding for your whole body" not in PLANNER or "Each round you choose how thick every tube" not in PLANNER:
@@ -57,9 +49,7 @@ def system_prompt(goal: str) -> str:
     if goal == "tolerant":
         return PLANNER.replace("as low as possible.", f"as low as possible. {TOLERANT_FRAMED}", 1)
     if goal == "chain":
-        if "you set it at 0.5" not in PLANNER_CHAIN or "City 23 keeps" in PLANNER_CHAIN:
-            raise RuntimeError("the planner's chain text no longer matches the places' text it is derived from")
-        return PLANNER.replace("as low as possible.", f"as low as possible.\n\n{PLANNER_CHAIN}", 1)
+        raise ValueError("the branch task (M-0237) has no planner: one place's knowledge is the point of it")
     return PLANNER
 
 
@@ -92,29 +82,21 @@ def main() -> int:
     parser.add_argument("--shift-weight", type=float, default=20.0)
     parser.add_argument("--rounds", type=int, default=30)
     parser.add_argument("--smoke", type=int, default=0, help="this many calls on round 1 only, to price them")
-    parser.add_argument("--food-weight", type=float, default=1.0, help="chain task: the new food's weight")
     args = parser.parse_args()
     prices = (float(args.prices.split(",")[0]), float(args.prices.split(",")[1]))
     client = provider_client()
     for key in [k for k in os.environ if k.endswith("_API_KEY")]:
         os.environ.pop(key)
     args.out.mkdir(parents=True, exist_ok=False)
-    chain = args.goal == "chain"
-    if chain:
-        import step6_chain as c6
-
-        cities, links, lengths = c6.world(args.step1, args.coast)
-        net = c6.chain_network(cities, links, args.food_weight)
-    else:
-        cities, links, lengths = s.setup(args.step1, args.coast)
-        net = s.network(cities, links)
-    regrow = set(ROUTE) if chain else set()
+    system = system_prompt(args.goal)
+    cities, links, lengths = s.setup(args.step1, args.coast)
+    net = s.network(cities, links)
     length_km = np.array([lengths[link] for link in links])
     _, _, square0 = net.expected_all()
     price = material_price(square0)
     budget = Budget(args.cap_usd)
     brain = ModelCity(client, args.model, "local", budget, prices, args.max_tokens, args.thinking, "default")
-    brain.system = system_prompt(args.goal)
+    brain.system = system
     alive = np.ones(len(links), dtype=bool)
     records: list[dict[str, Any]] = []
     frames = [net.conductivity.copy()]
@@ -145,8 +127,7 @@ def main() -> int:
             value = chosen.get((a, b), chosen.get((b, a), 10.0 * net.conductivity[k]))
             value = min(10.0, max(0.0, value))
             if value < DEAD_BELOW:
-                if (a, b) not in regrow:
-                    alive[k] = False
+                alive[k] = False
                 value = 0.0
             net.conductivity[k] = value / 10.0
         frames.append(net.conductivity.copy())
@@ -168,11 +149,8 @@ def main() -> int:
     summary = {"slime_mould": code, "model": args.model, "thinking": args.thinking, "max_tokens": args.max_tokens,
                "goal": args.goal, "shift_round": args.shift_round, "smoke": args.smoke, "bill": budget.summary(),
                "rounds_played": len(frames) - 1, "stopped": stopped, "wall_seconds": round(time.time() - begun, 1),
-               "final": (c6.joined(cities, links, alive & (net.conductivity > 0)) if chain
-                         else s.final_scores(net, alive, cities, links)),
-               "route_complete_rounds": (sum(1 for f in frames[1:] if all(f[links.index(x)] > 0 for x in ROUTE))
-                                         if chain else None),
-               "cost": network_cost(net, alive & (net.conductivity > 0), length_km, price),
+               "final": s.final_scores(net, alive, cities, links),
+               "cost": network_cost(net, alive, length_km, price),
                "answers_missing_tubes": sum(1 for x in records if x.get("missing"))}
     (args.out / "results.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))
