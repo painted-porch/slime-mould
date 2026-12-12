@@ -286,8 +286,9 @@ def main() -> int:
         srv.stop()
         stow_logs(args.checkout, args.out, since=begun)
         (args.out / "board-calls.jsonl").write_text("\n".join(json.dumps(c) for c in calls))
-        if isinstance(decider, ModelCity):
-            (args.out / "calls.jsonl").write_text("\n".join(json.dumps(r) for r in decider.records))
+        brain = decider.ai if isinstance(decider, MixedCities) else decider
+        if isinstance(brain, ModelCity):
+            (args.out / "calls.jsonl").write_text("\n".join(json.dumps(r) for r in brain.records))
     np.savez_compressed(args.out / "frames-ai-rounds.npz", frames=np.array(result.frames, dtype=np.float16),
                         t=np.arange(len(result.frames)))
     code = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
