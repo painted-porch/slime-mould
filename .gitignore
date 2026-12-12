@@ -9,3 +9,8 @@ __pycache__/
 papers/
 *.pdf
 site/out/
+
+# The built pages and the share card page are written by site/build.py, never committed.
+site/slime-mould/
+site/share-card.html
+site/.chrome-profile/
