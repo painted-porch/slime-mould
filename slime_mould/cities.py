@@ -36,6 +36,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from slime_mould.board import Link, TubeReading
 
 #: The thickness below which a tube dies, on the 0 to 10 scale.
@@ -237,6 +239,49 @@ class ScriptedCity:
                 continue
             a, b = r.work * t, r.material / math.sqrt(t)
             out[link] = round(min(10.0, (2.0 * a / b) ** (2.0 / 3.0)), 2)
+        return CityDecision(out)
+
+
+class NoisyCity:
+    """
+    The stand-in with the AI cities' measured habits, to test whether a mixed colony's gain needs intelligence.
+
+    Thinking AI cities shown true flows pick the stand-in's thickness at the median, scattered about it (the log of
+    their choice over the stand-in's has a spread of 0.27), keep about 72% of the tubes the stand-in would let die,
+    just alive at 0.5 to 0.7, and very rarely let a tube die that the stand-in keeps (about 0.5%; M-0202,
+    ``~/marcus-experiments/slime-mould/step5-noise``). This copies those three habits with no model.
+
+    Parameters
+    ----------
+    scatter : float
+        Spread of the log of the choice over the stand-in's.
+    rescue : float
+        Chance of keeping a tube the stand-in would let die, at a thickness drawn evenly from 0.5 to 0.7.
+    kill : float
+        Chance of letting a tube die that the stand-in would keep.
+    seed : int
+        With the city, the round and the tube, fixes every draw, so a run repeats whatever order cities answer in.
+    """
+
+    def __init__(self, scatter: float, rescue: float, kill: float, seed: int) -> None:
+        self.scatter, self.rescue, self.kill, self.seed = scatter, rescue, kill, seed
+        self.rule = ScriptedCity()
+
+    def decide(self, prompt: str, view: str, city: int, own: list[Link], tubes: dict[Link, TubeReading],
+               lengths: dict[Link, float], round_: int) -> CityDecision:
+        """Choose as the stand-in would, then apply the habits."""
+        base = self.rule.decide(prompt, view, city, own, tubes, lengths, round_).thickness
+        out = {}
+        for link, best in base.items():
+            draw = np.random.default_rng([self.seed, city, round_, link[0], link[1]])
+            u, z, keep_at = draw.random(), draw.standard_normal(), draw.uniform(0.5, 0.7)
+            if best < DEAD_BELOW:
+                alive = (tubes[link].conductivity or 0.0) > 0
+                out[link] = round(keep_at, 2) if alive and u < self.rescue else best
+            elif u < self.kill:
+                out[link] = 0.0
+            else:
+                out[link] = round(min(10.0, best * math.exp(self.scatter * z)), 2)
         return CityDecision(out)
 
 

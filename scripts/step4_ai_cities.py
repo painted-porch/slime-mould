@@ -43,6 +43,7 @@ from slime_mould.cities import (
     Budget,
     MixedCities,
     ModelCity,
+    NoisyCity,
     ScriptedCity,
     city_prompt,
     provider_client,
@@ -144,7 +145,10 @@ def in_memory(args: argparse.Namespace, cities: np.ndarray, links: list[Link], l
     np.savez_compressed(args.out / "frames-ai-rounds.npz", frames=np.array(result.frames, dtype=np.float16),
                         t=np.arange(len(result.frames)))
     length_km = np.array([lengths[link] for link in links])
-    summary = {"brain": args.brain, "board": "memory", "view": args.view, "shuffled_flow": args.shuffled,
+    noise = ({"scatter": args.scatter, "rescue": args.rescue, "kill": args.kill, "noise_seed": args.noise_seed}
+             if args.brain == "noisy" else None)
+    summary = {"brain": args.brain, "noise": noise, "mixed": args.mixed, "board": "memory", "view": args.view,
+               "shuffled_flow": args.shuffled,
                "cut_round": args.cut_round, "goal": args.goal, "shift_round": args.shift_round,
                "material_price": rounds.price, "rounds_played": len(result.rounds), "stopped": result.stopped,
                "cost": network_cost(net, rounds.alive, length_km, rounds.price),
@@ -176,7 +180,8 @@ def main() -> int:
     parser.add_argument("--shuffled", action="store_true")
     parser.add_argument("--cut-round", type=int, default=None)
     parser.add_argument("--rounds", type=int, default=30)
-    parser.add_argument("--brain", choices=("scripted", "model"), default="scripted")
+    parser.add_argument("--brain", choices=("scripted", "noisy", "model"), default="scripted",
+                        help="noisy = the stand-in with the AI cities' measured habits (NoisyCity)")
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--prices", default="0.10,0.50")
     parser.add_argument("--cap-usd", type=float, default=1.0)
@@ -192,6 +197,10 @@ def main() -> int:
                         help="the food weight that city takes; Tokyo drops to 1 (Tokyo's old weight was 7)")
     parser.add_argument("--mixed", type=float, default=None,
                         help="share of cities decided by the model; the rest by the stand-in")
+    parser.add_argument("--scatter", type=float, default=0.27, help="noisy brain: spread of log(choice / stand-in)")
+    parser.add_argument("--rescue", type=float, default=0.72, help="noisy brain: chance of keeping a dying tube")
+    parser.add_argument("--kill", type=float, default=0.005, help="noisy brain: chance of killing a kept tube")
+    parser.add_argument("--noise-seed", type=int, default=0)
     parser.add_argument("--memory", action="store_true",
                         help="play on a board kept in memory instead of a Marcus kernel (free baselines only)")
     args = parser.parse_args()
@@ -210,6 +219,8 @@ def main() -> int:
     budget = Budget(args.cap_usd) if args.brain == "model" else None
     decider: Any = (ModelCity(client, args.model, args.view, budget, (prices[0], prices[1]), args.max_tokens,
                               args.thinking, args.goal) if budget is not None else ScriptedCity())
+    if args.brain == "noisy":
+        decider = NoisyCity(args.scatter, args.rescue, args.kill, args.noise_seed)
     ai_cities: list[int] = []
     if args.mixed is not None:
         pick = np.random.default_rng([SEED, 7]).permutation(len(cities))

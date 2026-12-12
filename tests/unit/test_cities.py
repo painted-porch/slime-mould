@@ -2,10 +2,12 @@
 Unit tests for the AI cities' prompts and answer reading (no model, no server).
 """
 
+from typing import ClassVar
+
 import pytest
 
-from slime_mould.board import TubeReading
-from slime_mould.cities import ScriptedCity, city_prompt, parse_choices, system_prompt
+from slime_mould.board import Link, TubeReading
+from slime_mould.cities import NoisyCity, ScriptedCity, city_prompt, parse_choices, system_prompt
 
 pytestmark = pytest.mark.unit
 
@@ -100,3 +102,33 @@ class TestAnswerForm:
         found, problems = parse_choices("to city 7: 6\nto city 9: 0", 3, [(3, 7), (3, 9)], "local")
         assert (found, problems) == ({(3, 7): 6.0, (3, 9): 0.0}, [])
 
+
+
+class TestNoisyCity:
+    """Test suite for the stand-in with the AI cities' measured habits (scatter, rescuing dying tubes, rare kills)."""
+
+    BUSY: ClassVar[dict[Link, TubeReading]] = {(3, 7): TubeReading(0.2, 0.0, 0.3, material=1.0 * 2.0 ** 0.5, work=4.0 / 2.0)}
+    IDLE: ClassVar[dict[Link, TubeReading]] = {(3, 9): TubeReading(0.2, 0.0, 0.01, material=10.0 * 2.0 ** 0.5, work=0.01 / 2.0)}
+
+    def test_without_habits_it_is_the_stand_in(self) -> None:
+        """With no scatter, no rescue and no kills it picks exactly what the stand-in picks."""
+        d = NoisyCity(0.0, 0.0, 0.0, seed=1).decide("", "local", 3, [(3, 7)], self.BUSY, LENGTHS, 1)
+        assert d.thickness[(3, 7)] == pytest.approx(4.0, abs=0.01)
+
+    def test_rescue_keeps_a_dying_tube_just_alive(self) -> None:
+        """A tube the stand-in would let die is kept between 0.5 and 0.7 when rescue is certain."""
+        d = NoisyCity(0.0, 1.0, 0.0, seed=1).decide("", "local", 3, [(3, 9)], self.IDLE, LENGTHS, 1)
+        assert 0.5 <= d.thickness[(3, 9)] <= 0.7
+
+    def test_same_seed_same_choice_in_any_order(self) -> None:
+        """The draw depends on the seed, city, round and tube, not on which city happened to answer first."""
+        a = NoisyCity(0.27, 0.72, 0.005, seed=4).decide("", "local", 3, [(3, 7)], self.BUSY, LENGTHS, 5)
+        NoisyCity(0.27, 0.72, 0.005, seed=4).decide("", "local", 3, [(3, 7)], self.BUSY, LENGTHS, 6)
+        b = NoisyCity(0.27, 0.72, 0.005, seed=4).decide("", "local", 3, [(3, 7)], self.BUSY, LENGTHS, 5)
+        assert a.thickness == b.thickness
+
+    def test_scatter_moves_the_choice(self) -> None:
+        """With scatter the choice differs from the stand-in's 4.0 for at least one of ten seeds."""
+        picks = {NoisyCity(0.27, 0.0, 0.0, seed=k).decide("", "local", 3, [(3, 7)], self.BUSY, LENGTHS, 1)
+                 .thickness[(3, 7)] for k in range(10)}
+        assert len(picks) > 1
