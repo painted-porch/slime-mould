@@ -1,5 +1,5 @@
 """
-The share card of the slime mould study: the picture a link to the page unfurls into.
+The share card of the slime mold study: the picture a link to the page unfurls into.
 
 ``render`` returns a 1600 by 900 page in the site's masthead style, with its
 numbers taken from the run records. ``write`` saves it beside the build and,
@@ -62,24 +62,24 @@ def render(f: dict[str, Any], fonts: str, css_href: str = "otr.css") -> str:
     return f"""<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Slime Mould: share card</title>
+<title>Slime Mold: share card</title>
 <link rel="stylesheet" href="{fonts}">
 <link rel="stylesheet" href="{css_href}">
 <style>{STYLE}</style>
 <div class="frame"></div>
 <div class="in">
-  <div class="mh"><span class="brand">Slime Mould</span><span class="tag">A Marcus experiment</span></div>
+  <div class="mh"><span class="brand">Slime Mold</span><span class="tag">A Marcus experiment</span></div>
   <div class="rule-strong"></div><div class="rule-hair"></div>
   <h1>{HEADLINE[0]}<br><i>{HEADLINE[1]}</i></h1>
   <p class="lede">Thirty-three copies of an AI model, the cities around Tokyo, one shared board, each agent seeing only its own tubes.</p>
   <div class="ledger">
     <div class="col"><div class="k">True flows on the board</div><div class="n green">{local['shared']} of {rule_tubes}</div>
-      <div class="cap">of the slime mould's tubes were the ones the AI agents kept</div></div>
+      <div class="cap">of the tubes the slime mold's rule keeps were kept by the AI agents</div></div>
     <div class="div"></div>
     <div class="col"><div class="k">Flows scrambled</div><div class="n red">{cut}</div>
       <div class="cap">was cut off by the same agents, which kept {shuffled['tubes']} tubes</div></div>
   </div>
-  <div class="foot"><span>marcus-ai.dev/slime-mould</span><span>Every run on the record</span></div>
+  <div class="foot"><span>marcus-ai.dev/slime-mold</span><span>Every run on the record</span></div>
 </div>
 </html>
 """

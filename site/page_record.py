@@ -1,5 +1,5 @@
 """
-The record page of the slime mould study: every run behind the story, how it came out, and what it cost.
+The record page of the slime mold study: every run behind the story, how it came out, and what it cost.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def render(f: dict[str, Any], fonts: str, draft: str) -> str:
     """The whole record page."""
     s3, s4, s5, mv, tw, sp = f["step3"], f["step4"], f["step5"], f["moving"], f["teamwork"], f["spend"]
     parts: list[str] = []
-    parts.append(f"""<span class="eyebrow">Slime Mould · the record</span>
+    parts.append(f"""<span class="eyebrow">Slime Mold · the record</span>
 <h1>Every run behind the story, and what it cost</h1>
 {draft}
 <p class="lead">This page lists the runs behind <a href="./">the story</a>, how each came out, and what its model calls cost. Each run was also written up as it happened in a lab notebook whose entries are sealed in order, numbered M-0137 to M-0249.</p>""")
@@ -94,7 +94,7 @@ def render(f: dict[str, Any], fonts: str, draft: str) -> str:
 <p>The later steps also use <b>total cost</b>: the material in every tube plus the work of pumping food through them, in the units the simulation shows the agents. Lower is better. A tube uses material in proportion to its length and the square root of its thickness, and the pumping work halves when its thickness doubles.</p>""")
 
     parts.append(f"""<h2>The board, with no AI</h2>
-<p>The slime mould's rule, playing every city through a real Marcus board: {s3['identical']} of {s3['rounds']} rounds identical to the same rounds played in memory, {s3['calls']:,} board calls with {s3['failed']} failed, {s3['model_calls']} model calls, {s3['minutes']} minutes. It ended with {s3['tubes']} tubes: tube length {times(s3['scores']['TL_MST'])}, average trip {times(s3['scores']['MD_MST'])}, and it survives one break in {per100(s3['scores']['FT'])} places in 100. This is the rule network the AI colonies are compared with.</p>""")
+<p>The slime mold's rule, playing every city through a real Marcus board: {s3['identical']} of {s3['rounds']} rounds identical to the same rounds played in memory, {s3['calls']:,} board calls with {s3['failed']} failed, {s3['model_calls']} model calls, {s3['minutes']} minutes. It ended with {s3['tubes']} tubes: tube length {times(s3['scores']['TL_MST'])}, average trip {times(s3['scores']['MD_MST'])}, and it survives one break in {per100(s3['scores']['FT'])} places in 100. This is the rule network the AI colonies are compared with.</p>""")
 
     rows = []
     for key, name in STEP4_NAMES.items():
@@ -176,8 +176,8 @@ def render(f: dict[str, Any], fonts: str, draft: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>The record · Slime Mould</title>
-<meta name="description" content="Every run behind the slime mould study on Marcus, how it came out, and what it cost.">
+<title>The record · Slime Mold</title>
+<meta name="description" content="Every run behind the slime mold study on Marcus, how it came out, and what it cost.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{fonts}">

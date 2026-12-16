@@ -11,6 +11,6 @@ papers/
 site/out/
 
 # The built pages and the share card page are written by site/build.py, never committed.
-site/slime-mould/
+site/slime-mold/
 site/share-card.html
 site/.chrome-profile/

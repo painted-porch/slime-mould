@@ -1,8 +1,8 @@
 # slime-mould
 
-A slime mould is a single cell that can grow to the size of a dinner plate.
+A slime mold is a single cell that can grow to the size of a dinner plate.
 When it finds food in several places, it connects them with a network of tubes, thickening the tubes that carry the most and letting the rest fade.
-In a well-known experiment, food was placed at the positions of the cities around Tokyo, and the slime mould grew a network close to the real Tokyo rail network.
+In a well-known experiment, food was placed at the positions of the cities around Tokyo, and the slime mold grew a network close to the real Tokyo rail network.
 This repository rebuilds that network-growing rule in a computer, then hands the choice of each tube's thickness to AI agents that coordinate only through a shared board, to see whether they build as good a network.
 
 ## Where it comes from
@@ -31,10 +31,10 @@ On `v0.4.2` the same run's median read grows from 0.04 s in the first round to 1
 
 | Step | What | State |
 | --- | --- | --- |
-| 1 | Sources: the city positions, the rail network, the measures | done: four networks read from the paper's figure; rail and slime mould scores match the paper |
-| 2 | Reproduce the slime mould's rule and its scores; test it in about 30 large rounds | done: trends match the paper; on city links the rail-like setting matches its scores; 30 rounds work at the typical setting |
+| 1 | Sources: the city positions, the rail network, the measures | done: four networks read from the paper's figure; rail and slime mold scores match the paper |
+| 2 | Reproduce the slime mold's rule and its scores; test it in about 30 large rounds | done: trends match the paper; on city links the rail-like setting matches its scores; 30 rounds work at the typical setting |
 | 3 | Rule agents deciding through a Marcus board | done: 30 of 30 rounds identical with and without the board; reads slow from 0.2 s to 4.6 s as the board fills |
-| 4 | AI agents, one per city, each seeing only its own tubes | done: with true flows on the board they kept 37 of the 39 tubes the simulated slime mould keeps; with the flows scrambled they kept 65 and cut Tateyama off; with the words that name the experiment removed they grew the same network |
+| 4 | AI agents, one per city, each seeing only its own tubes | done: with true flows on the board they kept 37 of the 39 tubes the simulated slime mold keeps; with the flows scrambled they kept 65 and cut Tateyama off; with the words that name the experiment removed they grew almost the same network (34 of its 39 tubes the rule's) |
 | 5 | Harder tasks, thinking on and off, half the cities run by the rule, and one planner seeing the whole map | done: the planner did worse than the colony on all three tasks |
 | Moving food | Twenty colonies where the food moves to Takasaki at round 15, read against a rule fixed before they ran | done: the colonies beat luck but missed the margin set in advance (5 of 10, 6 needed) |
 | 6 | Two teamwork tests, a chain and three branches, where the answer had to travel through the board | stopped after each price check: in the first round nearly every agent asked for every tube at once, so the board could not matter; the branch batch was never run |

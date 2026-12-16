@@ -1,13 +1,14 @@
 """
-Build the slime mould study's pages from the run records.
+Build the slime mold study's pages from the run records.
 
 Usage, from the repository root::
 
     .venv/bin/python site/build.py            # the draft, marked DRAFT and noindex
     .venv/bin/python site/build.py --publish  # the published pages
 
-It writes ``site/slime-mould/``: the story (``index.html``), the record page (``record.html``), the shared
-stylesheet, the time lapses with their posters (``media/``) and the share card. The layout is the site's house
+It writes ``site/slime-mold/``: the story (``index.html``), the record page (``record.html``), the shared
+stylesheet and the share card. The story page's animated maps are drawn in the browser by ``anim.js`` from the
+data :mod:`anim_data` reads out of each run's record of every round, embedded in the page. The layout is the site's house
 layout, copied from the piano-movers study (``page.css``, ``otr.css``). Every number comes from :mod:`facts`.
 
 Nothing here publishes anything. The folder is copied to ``painted-porch/marcus-site`` by hand, and only on
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import datetime
 import html
+import json
 import shutil
 import subprocess
 import sys
@@ -28,23 +30,10 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
-OUT = HERE / "slime-mould"
-VISUALS = Path.home() / "marcus-experiments/slime-mould/visuals-land"
-FFMPEG = "/opt/homebrew/bin/ffmpeg"
+OUT = HERE / "slime-mold"
 FONTS = ("https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;"
          "0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Courier+Prime:wght@400;700"
          "&display=swap")
-
-#: The time lapses shown, by the name the page uses, from the study's rendered runs.
-CLIPS = {
-    "ai-local": "timelapse-ai-local.mp4",
-    "ai-shuffled": "timelapse-ai-shuffled-null.mp4",
-    "planner": "timelapse-step5-planner.mp4",
-    "batch-kept": "timelapse-batch-mixed-kept.mp4",
-    "batch-lost": "timelapse-batch-mixed-lost.mp4",
-    "branch-relay": "timelapse-branch-relay.mp4",
-    "branch-smoke": "timelapse-branch-smoke-blind.mp4",
-}
 
 STORY = """<!doctype html>
 <html lang="en">
@@ -52,8 +41,8 @@ STORY = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Slime Mould</title>
-<meta name="description" content="Thirty-three AI agents, each seeing only its own tubes on a shared board, grow the transport network a slime mould grows between the cities around Tokyo.">
+<title>Slime Mold</title>
+<meta name="description" content="Thirty-three AI agents, each seeing only its own tubes on a shared board, grow almost exactly the transport network the slime mold's rule grows between the cities around Tokyo.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="__FONTS__">
@@ -65,7 +54,7 @@ __EXTRA_CSS__
 </head>
 <body>
 <div id="otr-bar">
-  <span class="brand">SLIME MOULD</span>
+  <span class="brand">SLIME MOLD</span>
   <span style="display:flex;gap:8px;align-items:center;">
     <span class="otr-label">Put it on the record →</span>
     <a class="github-button" href="https://github.com/painted-porch/marcus" data-icon="octicon-star" data-show-count="true" data-size="large" data-color-scheme="no-preference: light; light: light; dark: light;" target="_blank" rel="noopener" aria-label="Star painted-porch/marcus on GitHub">Star</a>
@@ -80,6 +69,10 @@ __PANELS__
 </div>
 <script>
 __DOTS_JS__
+</script>
+<script id="nm-data" type="application/json">__MAP_DATA__</script>
+<script>
+__ANIM_JS__
 </script>
 </body>
 </html>
@@ -117,16 +110,16 @@ DOTS_JS = r"""(function(){
 DRAFT = '<p class="draft">DRAFT. Not for publication. Built __BUILT__ from slime-mould __COMMIT__.</p>'
 
 #: The house head tags of the published pages, in place of the draft's ``noindex``.
-TITLE = "Can AI agents be as smart as a slime mould? Yes. Smarter, not yet."
+TITLE = "Can AI agents be as smart as a slime mold? Yes. Smarter, not yet."
 SUMMARY = ("Thirty-three copies of an AI model, each seeing only its own tubes on a shared board, grew almost exactly "
-           "the network a slime mould grows between the cities around Tokyo. Scramble what the board told them and "
+           "the network the slime mold's rule grows between the cities around Tokyo. Scramble what the board told them and "
            "they cut a city off. Every run is on the record.")
 
 
 def head_tags(page: str, title: str) -> str:
     """The canonical, og and twitter tags of a published page."""
-    url = f"https://marcus-ai.dev/slime-mould/{page}"
-    card = "https://marcus-ai.dev/slime-mould/share-card.png"
+    url = f"https://marcus-ai.dev/slime-mold/{page}"
+    card = "https://marcus-ai.dev/slime-mold/share-card.png"
     return f"""<link rel="canonical" href="{url}">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="On the Record">
@@ -137,9 +130,9 @@ def head_tags(page: str, title: str) -> str:
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1600">
 <meta property="og:image:height" content="900">
-<meta property="og:image:alt" content="{html.escape('Slime Mould. ' + TITLE)}">
+<meta property="og:image:alt" content="{html.escape('Slime Mold. ' + TITLE)}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Slime Mould">
+<meta name="twitter:title" content="Slime Mold">
 <meta name="twitter:description" content="{html.escape(TITLE)}">
 <meta name="twitter:image" content="{card}">"""
 
@@ -168,19 +161,11 @@ def check_nothing_local(folder: Path) -> None:
                     raise SystemExit(f"{path} names a local folder ({mark})")
 
 
-def media(out: Path) -> None:
-    """Copy each time lapse and photograph its last frame as the poster."""
-    (out / "media").mkdir(parents=True)
-    for stem, name in CLIPS.items():
-        shutil.copy(VISUALS / name, out / "media" / f"{stem}.mp4")
-        subprocess.run([FFMPEG, "-loglevel", "error", "-y", "-sseof", "-0.2", "-i", str(VISUALS / name),
-                        "-frames:v", "1", "-q:v", "4", str(out / "media" / f"{stem}.jpg")], check=True)
-
-
 def main() -> int:
     """Write the pages: the draft by default, the published pages with ``--publish``."""
     import argparse
 
+    import anim_data
     import facts as facts_module
     import page_record
     import page_story
@@ -196,7 +181,7 @@ def main() -> int:
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
     shutil.copy(HERE / "otr.css", OUT / "otr.css")
-    media(OUT)
+    maps = json.dumps(anim_data.gather(), separators=(",", ":")).replace("</", "<\\/")
     prompt = "".join(f"<p>{html.escape(par)}</p>" for par in system_prompt("local").split("\n\n"))
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True,
                             cwd=ROOT).stdout.strip()
@@ -204,11 +189,12 @@ def main() -> int:
     draft = "" if publish else DRAFT.replace("__BUILT__", built).replace("__COMMIT__", commit)
     panels = page_story.panels(f, prompt).replace("__DRAFT__", draft)
     story = (STORY.replace("__FONTS__", FONTS).replace("__PAGE_CSS__", (HERE / "page.css").read_text())
-             .replace("__EXTRA_CSS__", page_story.EXTRA_CSS).replace("__DOTS_JS__", DOTS_JS).replace("__PANELS__", panels))
+             .replace("__EXTRA_CSS__", page_story.EXTRA_CSS).replace("__DOTS_JS__", DOTS_JS).replace("__PANELS__", panels)
+             .replace("__MAP_DATA__", maps).replace("__ANIM_JS__", (HERE / "anim.js").read_text()))
     record = page_record.render(f, FONTS, draft)
     if publish:
         story = published(story, head_tags("", TITLE), COUNTER + "\n" + BUTTONS)
-        record = published(record, head_tags("record.html", "The record: every run behind Slime Mould"), COUNTER)
+        record = published(record, head_tags("record.html", "The record: every run behind Slime Mold"), COUNTER)
     (OUT / "index.html").write_text(story)
     (OUT / "record.html").write_text(record)
     share_card.write(f, FONTS, HERE, OUT)
