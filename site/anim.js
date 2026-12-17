@@ -45,8 +45,24 @@
       for (var j = 0; j < 9; j++) { out.push({phase: rand(k * 31 + j * 7 + 1), back: rand(k * 17 + j * 3 + 2) < 0.5}); }
       return out;
     });
+    // The place a board reader has picked (its tubes stay lit), and the neighbour whose message line is pointed at.
+    this.focus = null;
+    this.hoverTo = null;
     this.resize();
   }
+  MapView.prototype.placeName = function (i) {
+    var name = DATA.cityNames[i];
+    if (i >= 33) { return "place " + i; }
+    return name ? name + " (city " + i + ")" : "city " + i;
+  };
+  MapView.prototype.nearest = function (x, y) {
+    var best = null, bestD = 18;
+    for (var i = 0; i < this.run.points.length; i++) {
+      var p = this.px(this.run.points[i][0], this.run.points[i][1]), d = Math.hypot(p[0] - x, p[1] - y);
+      if (d < bestD) { best = i; bestD = d; }
+    }
+    return best;
+  };
   MapView.prototype.resize = function () {
     var w = this.canvas.parentNode.clientWidth || 320, h = Math.round(w * this.aspect);
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -91,28 +107,41 @@
     var order = run.tubes.map(function (t, k) { return k; });
     order.sort(function (i, j) { return (st.a.w[i] + st.b.w[i]) - (st.a.w[j] + st.b.w[j]); });
     var live = [];
+    var focus = this.focus, neighbours = {};
     order.forEach(function (k) {
       var wa = st.a.w[k] / 255, wb = st.b.w[k] / 255, t = run.tubes[k];
-      if (wa === 0 && wb === 0) { return; }
+      if (wa === 0 && wb === 0) { c.globalAlpha = 1; return; }
       var p = self.px(run.points[t[0]][0], run.points[t[0]][1]), q = self.px(run.points[t[1]][0], run.points[t[1]][1]);
       var w = wa + (wb - wa) * st.u;
+      var mine = focus === null || t[0] === focus || t[1] === focus, base = mine ? 1 : 0.2;
+      if (focus !== null && mine) { neighbours[t[0] === focus ? t[1] : t[0]] = true; }
       c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]);
+      if (focus !== null && mine && self.hoverTo !== null && (t[0] === self.hoverTo || t[1] === self.hoverTo)) {
+        c.globalAlpha = 0.9; c.strokeStyle = "#ffffff"; c.lineWidth = (6 + 4.6 * w) * s; c.stroke();
+      }
+      c.globalAlpha = base;
+      if (k < self.firstNew && run.branch && !mine) {
+        c.globalAlpha = 0.12;
+        c.strokeStyle = ramp(w); c.lineWidth = (0.6 + 4.6 * Math.max(w, wa)) * s;
+        c.stroke(); c.globalAlpha = 1;
+        return;
+      }
       if (k < self.firstNew && run.branch) {
-        c.globalAlpha = 0.3 * (wb === 0 ? 1 - st.u : (wa === 0 ? st.u : 1));
+        c.globalAlpha = (focus === null ? 0.3 : 0.8) * (wb === 0 ? 1 - st.u : (wa === 0 ? st.u : 1));
         c.strokeStyle = ramp(w); c.lineWidth = (0.6 + 4.6 * Math.max(w, wa)) * s;
         c.stroke(); c.globalAlpha = 1;
         return;
       }
       if (wa > 0 && wb === 0) {
         // Dying this round: a red flash that fades out.
-        c.globalAlpha = 1 - st.u;
+        c.globalAlpha = base * (1 - st.u);
         c.strokeStyle = CUT; c.lineWidth = (1.2 + 3.4 * Math.max(wa, 0.35)) * s;
         c.stroke(); c.globalAlpha = 1;
         return;
       }
       if (wa === 0 && wb > 0) {
         // Built this round: grows in from nothing, drawn in green so a new tube is easy to spot.
-        c.globalAlpha = st.u;
+        c.globalAlpha = base * st.u;
         c.strokeStyle = JOIN; c.lineWidth = (0.8 + 4.2 * w) * s;
         c.stroke(); c.globalAlpha = 1;
         return;
@@ -121,8 +150,9 @@
       // On a branch map a new tube that leads to no food is waste, drawn red for as long as it stands.
       c.strokeStyle = (run.branch && !self.food[k]) ? CUT : ramp(w); c.lineWidth = lw;
       c.stroke();
+      c.globalAlpha = 1;
       var f = (st.a.f[k] + (st.b.f[k] - st.a.f[k]) * st.u) / 255;
-      if (f > 0.02 && lw > 2.2) { live.push([k, p, q, f, lw]); }
+      if (f > 0.02 && lw > 2.2 && mine) { live.push([k, p, q, f, lw]); }
     });
 
     // Food on the move: dots stream both ways along each living tube, more and faster on busier tubes.
@@ -181,10 +211,22 @@
       c.lineWidth = 3; c.strokeStyle = DISH; c.strokeText(text, x, y);
       c.fillStyle = colour; c.fillText(text, x, y);
     }
-    Object.keys(run.names).forEach(function (i) {
-      var p = self.px(run.points[i][0], run.points[i][1]);
-      label(run.names[i], p[0] + 6 * s, p[1] - 5 * s, INK);
-    });
+    if (focus === null) {
+      Object.keys(run.names).forEach(function (i) {
+        var p = self.px(run.points[i][0], run.points[i][1]);
+        label(run.names[i], p[0] + 6 * s, p[1] - 5 * s, INK);
+      });
+    } else {
+      // The picked place, ringed, and its neighbours by the numbers its message uses.
+      Object.keys(neighbours).forEach(function (i) {
+        var p = self.px(run.points[i][0], run.points[i][1]);
+        label((+i >= 33 ? "place " : "city ") + i, p[0] + 6 * s, p[1] - 5 * s, +i === self.hoverTo ? "#ffffff" : "#f2c230");
+      });
+      var fp2 = self.px(run.points[focus][0], run.points[focus][1]);
+      c.beginPath(); c.arc(fp2[0], fp2[1], 10 * s, 0, 6.2832);
+      c.strokeStyle = "#ffffff"; c.lineWidth = 2 * s; c.stroke();
+      label(self.placeName(focus), fp2[0] + 13 * s, fp2[1] + 16 * s > self.h - 6 ? fp2[1] - 12 * s : fp2[1] + 16 * s, "#ffffff");
+    }
     if (run.newFood !== null && run.newFood !== undefined) {
       var nf = self.px(run.points[run.newFood][0], run.points[run.newFood][1]);
       label("new food", nf[0] + 8 * s, nf[1] + 3 * s, row.joined ? JOIN : INK);
@@ -221,6 +263,123 @@
     return parts.join(" · ");
   };
 
+  function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+  // A message or reply, with each line about one tube marked so pointing at it lights that tube on the map.
+  function lines(text) {
+    return text.split("\n").map(function (line) {
+      var m = /^(?:- )?to (?:city |place )?(\d+)/.exec(line);
+      return m ? '<span class="ln" data-to="' + m[1] + '">' + esc(line) + "</span>" : esc(line);
+    }).join("\n");
+  }
+
+  /*
+   * The board reader under a set of maps: for the picked place and the round on screen, the message its agent read
+   * off the board and the reply it wrote back, word for word, from the run's own call records (board/<run>.json,
+   * loaded when the set first comes on screen).
+   */
+  function Reader(player, box) {
+    var self = this;
+    this.player = player;
+    this.box = box;
+    this.city = parseInt(box.getAttribute("data-city"), 10);
+    this.head = box.querySelector(".nm-read-head");
+    this.key = null;
+    this.loading = false;
+    this.cols = Array.prototype.map.call(box.querySelectorAll(".nm-col"), function (col) {
+      var run = col.getAttribute("data-run");
+      return {run: run, asked: col.querySelector(".nm-asked"), answer: col.querySelector(".nm-answer"),
+              cut: col.querySelector(".nm-cut"),
+              map: player.maps.filter(function (m) { return m.canvas.getAttribute("data-run") === run; })[0],
+              index: null, last: 0};
+    });
+    this.chips = Array.prototype.slice.call(box.querySelectorAll(".nm-chip"));
+    this.chips.forEach(function (chip) {
+      chip.addEventListener("click", function () { self.pick(parseInt(chip.getAttribute("data-city"), 10)); });
+    });
+    player.maps.forEach(function (m) {
+      m.focus = self.city;
+      m.canvas.style.cursor = "pointer";
+      m.canvas.addEventListener("click", function (e) {
+        var r = m.canvas.getBoundingClientRect(), i = m.nearest(e.clientX - r.left, e.clientY - r.top);
+        if (i !== null) { self.pick(i); }
+      });
+    });
+    function point(e, on) {
+      var ln = e.target.closest ? e.target.closest(".ln") : null;
+      var to = on && ln ? parseInt(ln.getAttribute("data-to"), 10) : null;
+      player.maps.forEach(function (m) { m.hoverTo = to; });
+      Array.prototype.forEach.call(box.querySelectorAll(".ln"), function (el) {
+        el.classList.toggle("on", to !== null && parseInt(el.getAttribute("data-to"), 10) === to);
+      });
+      if (!player.playing) { player.render(); }
+    }
+    box.addEventListener("mouseover", function (e) { point(e, true); });
+    box.addEventListener("mouseout", function (e) { point(e, false); });
+    box.addEventListener("click", function (e) { if (e.target.closest && e.target.closest(".ln")) { point(e, true); } });
+    this.mark();
+  }
+  Reader.prototype.mark = function () {
+    var city = this.city;
+    this.chips.forEach(function (chip) {
+      chip.setAttribute("aria-pressed", String(parseInt(chip.getAttribute("data-city"), 10) === city));
+    });
+  };
+  Reader.prototype.load = function () {
+    if (this.loading || !window.fetch) { return; }
+    this.loading = true;
+    var self = this;
+    this.cols.forEach(function (col) {
+      if (!col.asked) { return; }
+      fetch("board/" + col.run + ".json").then(function (r) { return r.json(); }).then(function (d) {
+        var index = {};
+        d.rows.forEach(function (row) { index[row[0] + "|" + row[1]] = row; col.last = Math.max(col.last, row[1]); });
+        col.index = index;
+        self.key = null;
+        self.player.render();
+      }).catch(function () {
+        col.asked.textContent = "The messages could not be loaded.";
+      });
+    });
+  };
+  Reader.prototype.pick = function (city) {
+    this.city = city;
+    this.player.maps.forEach(function (m) { m.focus = city; m.hoverTo = null; });
+    this.player.userPaused = true;
+    this.player.pause();
+    this.key = null;
+    this.mark();
+    this.player.render();
+  };
+  Reader.prototype.update = function (r) {
+    var k = Math.max(1, Math.min(this.player.last, Math.floor(r + 1e-9) + 1)), city = this.city;
+    if (this.key === city + "|" + k) { return; }
+    this.key = city + "|" + k;
+    var who = this.player.maps[0].placeName(city);
+    this.head.textContent = "Going into round " + k + ": what " + who + " read off the board, and what it wrote back";
+    this.cols.forEach(function (col) {
+      if (!col.asked) { return; }
+      if (!col.index) { col.asked.textContent = "Loading the messages…"; col.answer.textContent = ""; return; }
+      var kk = Math.min(k, col.last), row = col.index[city + "|" + kk], note = "";
+      if (!row) {
+        // No message this round: show the place's last one, and say why nothing came after it.
+        for (var back = kk - 1; back >= 1 && !row; back--) { row = col.index[city + "|" + back]; }
+        var seen = col.map.run.rounds[Math.min(kk - 1, col.map.run.rounds.length - 1)];
+        var alive = col.map.run.tubes.some(function (t, j) { return (t[0] === city || t[1] === city) && seen.w[j] > 0; });
+        note = alive ? "No message on record for this place in this round." :
+          "Cut off. This place has no living tubes left, so the board has nothing more to tell it.";
+        if (row) { note += " Its last message, in round " + row[1] + ":"; }
+      } else if (kk < k) {
+        note = "This run stopped after round " + col.last + ". Its last message:";
+      }
+      col.cut.hidden = !note;
+      col.cut.textContent = note;
+      col.asked.innerHTML = row ? lines(row[2]) : "";
+      col.answer.innerHTML = row ? lines(row[3] || "(no reply)") +
+        (row[4] ? "" : "\n\n(This reply could not be read, so its tubes kept their old thickness.)") : "";
+    });
+  };
+
   function Player(set) {
     var self = this;
     this.set = set;
@@ -241,6 +400,9 @@
     this.range = set.querySelector(".nm-range");
     this.label = set.querySelector(".nm-round");
     this.range.max = String(this.last);
+    this.grid = set.querySelector(".nm-grid");
+    var box = set.querySelector(".nm-read");
+    this.reader = box ? new Reader(this, box) : null;
     this.btn.addEventListener("click", function () {
       if (self.playing) { self.userPaused = true; self.pause(); }
       else { self.userPaused = false; if (self.round() >= self.last) { self.time = 0; } self.play(); }
@@ -261,6 +423,7 @@
       m.draw(r, clock);
       if (m.stat) { m.stat.innerHTML = m.status(r); }
     });
+    if (this.reader) { this.reader.update(r); }
     this.range.value = String(r);
     this.label.textContent = "Round " + Math.floor(r + 1e-9) + " of " + this.last;
     this.btn.textContent = this.playing ? "Pause" : (r >= this.last ? "Replay" : "Play");
@@ -290,14 +453,15 @@
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
-        var p = players.filter(function (pl) { return pl.set === e.target; })[0];
+        var p = players.filter(function (pl) { return pl.grid === e.target; })[0];
         p.visible = e.isIntersecting;
+        if (p.visible && p.reader) { p.reader.load(); }
         if (p.visible && !p.userPaused) { p.play(); } else if (!p.visible) { p.pause(); }
       });
     }, {threshold: 0.35});
-    players.forEach(function (p) { io.observe(p.set); });
-  } else if (!REDUCED) {
-    players.forEach(function (p) { p.play(); });
+    players.forEach(function (p) { io.observe(p.grid); });
+  } else {
+    players.forEach(function (p) { if (p.reader) { p.reader.load(); } if (!REDUCED) { p.play(); } });
   }
   var pending = null;
   window.addEventListener("resize", function () {

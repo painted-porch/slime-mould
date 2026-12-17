@@ -175,11 +175,37 @@ def branch_run(folder: Path, food_branch: int) -> dict[str, Any]:
             "costed": False}
 
 
+def board(folder: Path) -> dict[str, Any]:
+    """
+    Every message one run's agents read off the board, and every reply they wrote back, word for word.
+
+    Each row is [place, round, what it read, what it wrote back, whether the reply was usable], from the run's
+    ``calls.jsonl``. The story page loads these files only when a reader scrolls to a map that shows them.
+    """
+    import json
+
+    rows = []
+    for line in (folder / "calls.jsonl").read_text().splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        if "city" not in r or r.get("asked") is None:
+            continue
+        rows.append([int(r["city"]), int(r["round"]), r["asked"], r.get("answer") or "", bool(r.get("ok"))])
+    rows.sort(key=lambda row: (row[1], row[0]))
+    return {"rows": rows}
+
+
+#: The runs whose agents' messages the story page shows, by the name the page uses.
+BOARDS = {"ai-local": RUNS / "step4-rerun/local", "ai-shuffled": RUNS / "step4-rerun/shuffled",
+          "branch-smoke": RUNS / "step6-branch/smoke-blind"}
+
+
 def gather() -> dict[str, Any]:
     """Every animated run the story page shows, by name."""
     shift = (15, TAKASAKI, 20.0)
     return {
-        "coast": coast(), "water": water(),
+        "coast": coast(), "water": water(), "cityNames": {str(i): v[0] for i, v in ANCHORS.items()},
         "runs": {
             "ai-local": city_run(RUNS / "step4-rerun/local"),
             "rule": city_run(RUNS / "step3-land", costed=False),

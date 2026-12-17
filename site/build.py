@@ -182,6 +182,9 @@ def main() -> int:
     OUT.mkdir(parents=True)
     shutil.copy(HERE / "otr.css", OUT / "otr.css")
     maps = json.dumps(anim_data.gather(), separators=(",", ":")).replace("</", "<\\/")
+    (OUT / "board").mkdir()
+    for name, folder in anim_data.BOARDS.items():
+        (OUT / "board" / f"{name}.json").write_text(json.dumps(anim_data.board(folder), separators=(",", ":")))
     prompt = "".join(f"<p>{html.escape(par)}</p>" for par in system_prompt("local").split("\n\n"))
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True,
                             cwd=ROOT).stdout.strip()

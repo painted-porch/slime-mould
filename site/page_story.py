@@ -27,12 +27,17 @@ def per100(x: float) -> str:
     return f"{round(100 * x)}"
 
 
-def maps(caption: str, *views: tuple[str, str, str], sec: float = 0.55) -> str:
+def maps(caption: str, *views: tuple[str, str, str], sec: float = 0.55, read: dict[str, Any] | None = None) -> str:
     """
     One set of animated maps on a shared clock, with one play button and round slider, and a caption.
 
     Each view is (run, title, description): the run's name in ``anim_data.gather()``, the heading over its map,
     and what a screen reader says the map shows. The set plays itself while it is on screen (see ``anim.js``).
+
+    With ``read``, a board reader sits under the maps: for the place picked and the round on screen, the message
+    that place's agent read off the board and the reply it wrote back, word for word. ``read`` holds ``city`` (the
+    place picked first), ``chips`` (quick picks, as (place, label) pairs) and ``notes`` (for a map whose places are
+    not AI agents, what to say in place of messages, by run).
     """
     figs = "".join(
         f'<figure class="nm"><div class="nm-head"><span class="nm-title">{title}</span>'
@@ -42,7 +47,26 @@ def maps(caption: str, *views: tuple[str, str, str], sec: float = 0.55) -> str:
     return (f'<div class="nm-set" data-sec="{sec}"><div class="nm-grid n{len(views)}">{figs}</div>'
             f'<div class="nm-ctrl"><button type="button" class="nm-play">Play</button>'
             f'<input class="nm-range" type="range" min="0" max="30" step="0.01" value="0" aria-label="Round">'
-            f'<span class="nm-round"></span></div><p class="nm-cap">{caption}</p></div>')
+            f'<span class="nm-round"></span></div><p class="nm-cap">{caption}</p>{reader(views, read)}</div>')
+
+
+def reader(views: tuple[tuple[str, str, str], ...], read: dict[str, Any] | None) -> str:
+    """The board reader under a set of maps: quick picks, then one column per map, filled in by ``anim.js``."""
+    if read is None:
+        return ""
+    chips = "".join(f'<button type="button" class="nm-chip" data-city="{c}">{html.escape(label)}</button>'
+                    for c, label in read["chips"])
+    notes = read.get("notes", {})
+    cols = "".join(
+        f'<div class="nm-col" data-run="{run}"><div class="nm-col-t">{title}</div>'
+        + (f'<p class="nm-note">{notes[run]}</p>' if run in notes else
+           '<p class="nm-cut" hidden></p><div class="nm-k">Read from the board</div><pre class="nm-asked"></pre>'
+           '<div class="nm-k">Wrote back</div><pre class="nm-answer"></pre>')
+        + '</div>'
+        for run, title, _ in views)
+    return (f'<div class="nm-read" data-city="{read["city"]}"><div class="nm-pick"><span class="nm-pick-l">Read the '
+            f'board as</span>{chips}<span class="nm-pick-h">or tap any place on the map</span></div>'
+            f'<div class="nm-read-head" aria-live="polite"></div><div class="nm-cols n{len(views)}">{cols}</div></div>')
 
 
 def cap(title: str, sub: str, meta: str) -> str:
@@ -128,8 +152,10 @@ def panels(f: dict[str, Any], prompt: str) -> str:
       <small>All any city knows about the others comes through the flows on the board.</small></span></div>
   </div>
   <p>First I checked that the board itself changes nothing. With the slime mold's rule in place of AI agents, all {b3['identical']} rounds came out identical, to the last digit, to the same rounds played without a board. That took {b3['calls']:,} board calls, none failed. So any difference an AI makes comes from the AI, not from the board.</p>
-  <p>This is everything an AI agent is told once. Each round, a message with its own tubes and their numbers follows it.</p>
+  <p>This is everything an AI agent is told once.</p>
   <div class="typed">{prompt}</div>
+  <p>Then, every round, each agent reads one message off the board: its own tubes, how thick each is, how much food went through it and what it cost. It writes back a thickness for each tube and one line on why. That is all it ever sees. Pick a city to read exactly what its agent read and wrote, round by round.</p>
+  {maps("The map shows the network each round as the agents found it. The picked city's tubes stay lit, its neighbours carry the numbers its message uses, and pointing at a line of the message lights that tube.", ("ai-local", "What one agent sees", "Animated map: the AI colony's network, with the picked city's tubes lit."), read={"city": 15, "chips": [(15, "Tokyo"), (7, "Tateyama"), (28, "Takasaki"), (16, "Choshi"), (24, "Mito")]})}
   <p class="foot">The agents are Claude Haiku 5.5, thinking before each answer unless a section says otherwise. Each colony ran for 30 rounds.</p>
 </div></section>""")
 
@@ -146,7 +172,7 @@ def panels(f: dict[str, Any], prompt: str) -> str:
     out.append(f"""<section class="panel" id="p4"><div class="inner">
   {cap("Exhibit B:", "scramble the board", f"Claude Haiku 5.5 · four checks · {money(shuffled['usd'] + ablation['usd'] + voting['usd'] + nothink['usd'])}")}
   <p>Maybe the agents simply know this experiment. It is famous, and a model trained on the internet may have read about it. So I ran four checks, changing one thing each time.</p>
-  {maps("The same agents and the same instructions. Left, the board tells each city its tubes' true flows. Right, each tube's numbers are shuffled among the tubes. Watch " + html.escape(cut_city) + ", at the bottom of the peninsula.", ("ai-local", "True flows on the board", "Animated map: with true flows the agents grow a lean network."), ("ai-shuffled", "Flows scrambled", "Animated map: with scrambled flows the agents keep too many tubes and cut " + html.escape(cut_city) + " off."))}
+  {maps("The same agents and the same instructions. Left, the board tells each city its tubes' true flows. Right, each tube's numbers are shuffled among the tubes. Watch " + html.escape(cut_city) + ", at the bottom of the peninsula. Below, read what the same city read on each board.", ("ai-local", "True flows on the board", "Animated map: with true flows the agents grow a lean network."), ("ai-shuffled", "Flows scrambled", "Animated map: with scrambled flows the agents keep too many tubes and cut " + html.escape(cut_city) + " off."), read={"city": 7, "chips": [(7, "Tateyama"), (8, "City 8, at the other end of its tube"), (15, "Tokyo"), (28, "Takasaki")]})}
   <div class="leaders">
     <div class="row"><span>Flows scrambled on the board</span><span class="v no">{shuffled['tubes']} tubes, {html.escape(cut_city)} cut off</span></div>
     <div class="row"><span>No words about slime, food, Tokyo or cities</span><span class="v ok">{ablation['tubes']} tubes, {ablation['shared']} of them the rule's</span></div>
@@ -185,7 +211,7 @@ def panels(f: dict[str, Any], prompt: str) -> str:
   <p>Everything above, each city could have done alone, reacting to its own tubes. That is how the slime mold works too. The harder question is whether AI agents can do something no single agent's view explains: build on what the others did. I tried two tasks for that, and both failed in the same way.</p>
   <p><b>The first task:</b> new food far to the north, reachable only along a line of four new tubes, worthless until all four exist. Every new place could build its own tube whatever its neighbour did, and in the first round, every one did. The line was finished before anyone could see anyone else.</p>
   <p><b>The second task:</b> nine new places on three branches, with food at the end of only one. Only the place with the food is told. A tube between two places is built only if both ask for it, and asking costs material whether or not the tube gets built. A scripted relay, where each place asks only once the place beyond it has asked, finds the food by round {relay['first_joined_round']} with nothing wasted. So the board can carry the knowledge.</p>
-  {maps("The three new branches north of the old cities, food at the end of the middle one. Left, the scripted relay, no AI: each place asks once the place beyond it has, so only the food's branch is built, by round 3. Right, AI places that cannot see their neighbours: every branch is built in round 1. A new tube grows in green; one that leads to no food turns red and stays red.", ("branch-relay", "Scripted relay", "Animated map: a scripted relay builds only the branch that leads to the food."), ("branch-smoke", "AI places", "Animated map: AI places build tubes on every branch in the first round."), sec=0.9)}
+  {maps("The three new branches north of the old cities, food at the end of the middle one. Left, the scripted relay, no AI: each place asks once the place beyond it has, so only the food's branch is built, by round 3. Right, AI places that cannot see their neighbours: every branch is built in round 1. A new tube grows in green; one that leads to no food turns red and stays red.", ("branch-relay", "Scripted relay", "Animated map: a scripted relay builds only the branch that leads to the food."), ("branch-smoke", "AI places", "Animated map: AI places build tubes on every branch in the first round."), sec=0.9, read={"city": 33, "chips": [(33, "33, first on branch 1"), (35, "35, far end of branch 1"), (36, "36, first on branch 2"), (38, "38, the food")], "notes": {"branch-relay": "Scripted places, no AI. Each asks for a tube once the place beyond it has asked, so there is no message to show."}})}
   <p><b>The AI agents did not wait for the board.</b> In the first round, before any place could see what another asked, the places made {br['blind']['round1_asks']} of the {br['blind']['round1_possible']} possible asks when they could not see their neighbours, and {br['see']['round1_asks']} of {br['see']['round1_possible']} when they could. Their reasons were the same each time: the food might be on my branch, and asking is cheap insurance. Every branch got built at once, so there was nothing left for the board to pass along.</p>
   <p>One likely reason is that the agents are copies of one model. Each can guess what the others will do, so none needs to look. I stopped both tests after their first small runs instead of paying for batches that would have shown the same thing again.</p>
   <p class="foot">Two of the places without food also asked, reasoning that the food might be theirs, although they had been told they had none. That was a fault in my wording.</p>
@@ -253,6 +279,24 @@ EXTRA_CSS = """
   .nm-round{white-space:nowrap;font-variant-numeric:tabular-nums;}
   .nm-cap{font-family:var(--mono);font-size:12.5px;color:var(--mute);line-height:1.5;margin:8px 0 0;}
   .problem .nm-set{margin:16px 0 14px;}
+  .nm-read{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;}
+  .nm-pick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-family:var(--mono);font-size:12.5px;color:var(--mute);}
+  .nm-pick-l{color:var(--ink);font-weight:700;letter-spacing:.06em;text-transform:uppercase;}
+  .nm-chip{font-family:var(--mono);font-size:12.5px;padding:5px 9px;border:1px solid var(--line2,var(--line));background:var(--panel);color:var(--ink);border-radius:3px;cursor:pointer;}
+  .nm-chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);}
+  .nm-chip:focus-visible{outline:2px solid var(--red);outline-offset:2px;}
+  .nm-read-head{font-family:var(--sans);font-size:17px;font-weight:600;color:var(--ink);margin:12px 0 8px;}
+  .nm-cols{display:grid;gap:10px;} .nm-cols.n2{grid-template-columns:1fr 1fr;}
+  @media (max-width:600px){ .nm-cols.n2{grid-template-columns:1fr;} }
+  .nm-col{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px;min-width:0;}
+  .nm-col-t{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:6px;}
+  .nm-k{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--red);margin:8px 0 4px;}
+  .nm-col pre{font-family:var(--mono);font-size:12.5px;line-height:1.5;color:var(--ink);white-space:pre-wrap;word-break:break-word;margin:0;}
+  .nm-col pre .ln{border-radius:2px;cursor:default;} .nm-col pre .ln:hover,.nm-col pre .ln.on{background:rgba(234,182,44,.35);}
+  .nm-col pre.nm-answer{color:var(--body);}
+  .nm-cols.n1 .nm-col-t{display:none;}
+  .nm-cut{font-family:var(--sans);font-size:15px;line-height:1.45;color:var(--red);margin:2px 0 6px;}
+  .nm-note{font-family:var(--mono);font-size:12.5px;line-height:1.5;color:var(--mute);margin:0;}
   .tw{overflow-x:auto;margin:18px -4px 0;padding:0 4px 6px;}
   .tw table{border-collapse:collapse;font-family:var(--mono);font-size:13px;min-width:100%;}
   .tw th,.tw td{border-bottom:1px dotted rgba(32,28,22,.34);padding:8px 10px;text-align:right;}
