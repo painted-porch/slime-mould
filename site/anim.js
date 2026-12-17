@@ -259,7 +259,7 @@
     } else if (run.costed) {
       parts.push("cost " + row.cost.toLocaleString("en-US"));
     }
-    if (run.shift && r >= run.shift[0]) { parts.push("food now at " + (run.names[run.shift[1]] || "the new city")); }
+    if (run.shift && r >= run.shift[0]) { parts.push("main food now at " + (run.names[run.shift[1]] || "the new city")); }
     return parts.join(" · ");
   };
 

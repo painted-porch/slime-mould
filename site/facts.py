@@ -119,10 +119,13 @@ def step4() -> dict[str, Any]:
 def step5() -> dict[str, Any]:
     """The step 5 colonies' total costs (lower is better) and whether every city stayed connected."""
     out: dict[str, Any] = {}
+    cuts = _json(RUNS / "step5-analysis/costs.json")
     for d in sorted(p for p in (RUNS / "step5").iterdir() if p.is_dir()):
         r = _json(d / "results.json")
         out[d.name] = {"cost": r["cost"]["total"], "tubes": r["final"]["links"],
                        "connected": r["final"]["connects_all_cities"],
+                       "scores": {k: r["final"][k] for k in ("TL_MST", "MD_MST", "FT") if r["final"].get(k) is not None},
+                       "first_cut_round": cuts.get(f"step5/{d.name}", {}).get("first_unreached_round"),
                        "usd": round(run_spend(d)[0], 4)}
     noise = _json(RUNS / "step5-noise/summary.json")["reference"]
     out["rule_default"] = noise["default"]["stand-in"]
