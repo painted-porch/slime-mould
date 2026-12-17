@@ -45,7 +45,9 @@ def maps(caption: str, *views: tuple[str, str, str], sec: float = 0.55, read: di
         f'<canvas data-run="{run}" role="img" aria-label="{html.escape(label)}"></canvas></div></figure>'
         for run, title, label in views)
     return (f'<div class="nm-set" data-sec="{sec}"><div class="nm-grid n{len(views)}">{figs}</div>'
-            f'<div class="nm-ctrl"><button type="button" class="nm-play">Play</button>'
+            f'<div class="nm-ctrl"><button type="button" class="nm-step" data-step="-1" aria-label="Back one round">◀ Back</button>'
+            f'<button type="button" class="nm-play">Play</button>'
+            f'<button type="button" class="nm-step" data-step="1" aria-label="Forward one round">Next ▶</button>'
             f'<input class="nm-range" type="range" min="0" max="30" step="0.01" value="0" aria-label="Round">'
             f'<span class="nm-round"></span></div><p class="nm-cap">{caption}</p>{reader(views, read)}</div>')
 
@@ -287,7 +289,9 @@ EXTRA_CSS = """
   .nm-stage{width:100%;} .nm-stage canvas{display:block;width:100%;}
   .nm-ctrl{display:flex;align-items:center;gap:12px;margin-top:8px;font-family:var(--mono);font-size:13px;color:var(--mute);}
   .nm-play{font-family:var(--mono);font-size:13px;min-width:76px;padding:7px 12px;border:1px solid var(--ink);background:var(--panel);color:var(--ink);border-radius:3px;cursor:pointer;}
-  .nm-play:focus-visible,.nm-range:focus-visible{outline:2px solid var(--red);outline-offset:2px;}
+  .nm-step{font-family:var(--mono);font-size:13px;padding:7px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:3px;cursor:pointer;white-space:nowrap;}
+  .nm-play:focus-visible,.nm-range:focus-visible,.nm-step:focus-visible{outline:2px solid var(--red);outline-offset:2px;}
+  @media (max-width:600px){ .nm-ctrl{flex-wrap:wrap;gap:8px;} .nm-range{flex-basis:100%;order:5;} }
   .nm-range{flex:1;min-width:0;accent-color:var(--red);}
   .nm-round{white-space:nowrap;font-variant-numeric:tabular-nums;}
   .nm-cap{font-family:var(--mono);font-size:12.5px;color:var(--mute);line-height:1.5;margin:8px 0 0;}

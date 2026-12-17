@@ -184,7 +184,9 @@ def main() -> int:
     maps = json.dumps(anim_data.gather(), separators=(",", ":")).replace("</", "<\\/")
     (OUT / "board").mkdir()
     for name, folder in anim_data.BOARDS.items():
-        (OUT / "board" / f"{name}.json").write_text(json.dumps(anim_data.board(folder), separators=(",", ":")))
+        # A script, not a JSON file, so the page can load it even when opened straight from a folder.
+        data = json.dumps(anim_data.board(folder), separators=(",", ":"))
+        (OUT / "board" / f"{name}.js").write_text(f"(window.NM_BOARD=window.NM_BOARD||{{}})[{json.dumps(name)}]={data};\n")
     prompt = "".join(f"<p>{html.escape(par)}</p>" for par in system_prompt("local").split("\n\n"))
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=True, capture_output=True, text=True,
                             cwd=ROOT).stdout.strip()

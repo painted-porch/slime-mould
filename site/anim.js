@@ -325,19 +325,29 @@
       chip.setAttribute("aria-pressed", String(parseInt(chip.getAttribute("data-city"), 10) === city));
     });
   };
+  // Each run's messages come as a small script (board/<run>.js), which a browser loads even from a local file.
+  function loadBoard(run, done, failed) {
+    window.NM_BOARD = window.NM_BOARD || {};
+    if (window.NM_BOARD[run]) { done(window.NM_BOARD[run]); return; }
+    var tag = document.createElement("script");
+    tag.src = "board/" + run + ".js";
+    tag.onload = function () { if (window.NM_BOARD[run]) { done(window.NM_BOARD[run]); } else { failed(); } };
+    tag.onerror = failed;
+    document.head.appendChild(tag);
+  }
   Reader.prototype.load = function () {
-    if (this.loading || !window.fetch) { return; }
+    if (this.loading) { return; }
     this.loading = true;
     var self = this;
     this.cols.forEach(function (col) {
       if (!col.asked) { return; }
-      fetch("board/" + col.run + ".json").then(function (r) { return r.json(); }).then(function (d) {
+      loadBoard(col.run, function (d) {
         var index = {};
         d.rows.forEach(function (row) { index[row[0] + "|" + row[1]] = row; col.last = Math.max(col.last, row[1]); });
         col.index = index;
         self.key = null;
         self.player.render();
-      }).catch(function () {
+      }, function () {
         col.asked.textContent = "The messages could not be loaded.";
       });
     });
@@ -397,6 +407,9 @@
     this.userPaused = REDUCED;
     this.visible = false;
     this.btn = set.querySelector(".nm-play");
+    Array.prototype.forEach.call(set.querySelectorAll(".nm-step"), function (b) {
+      b.addEventListener("click", function () { self.step(parseInt(b.getAttribute("data-step"), 10)); });
+    });
     this.range = set.querySelector(".nm-range");
     this.label = set.querySelector(".nm-round");
     this.range.max = String(this.last);
@@ -414,6 +427,15 @@
     });
     this.render();
   }
+  // Move to the previous or next whole round and stop there, so it can be read.
+  Player.prototype.step = function (by) {
+    this.userPaused = true;
+    this.pause();
+    var whole = Math.floor(this.round() + 1e-6) + by;
+    whole = Math.max(0, Math.min(this.last, whole));
+    this.time = START_HOLD + whole * this.perRound;
+    this.render();
+  };
   Player.prototype.round = function () {
     return Math.max(0, Math.min(this.last, (this.time - START_HOLD) / this.perRound));
   };
