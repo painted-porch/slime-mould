@@ -244,8 +244,8 @@ def panels(f: dict[str, Any], prompt: str) -> str:
       <small>One copy of the model, seeing the whole map, built a worse network than 33 copies each seeing a corner of it, on two tasks of three. On the third, the colony was cheaper but cut a city off.</small></span></div>
     <div class="rule"><span class="n">4</span><span><b>Reacting well is not the same as working together.</b>
       <small>Every result here is each agent responding sensibly to its own corner of the board. When a task needed agents to wait for one another, they guessed instead. Tests of teamwork have to stop that shortcut first.</small></span></div>
-    <div class="rule"><span class="n">5</span><span><b>The board said why.</b>
-      <small>Every choice was a line on the board with its reason beside it. That is how each failure on this page was found and explained.</small></span></div>
+    <div class="rule"><span class="n">5</span><span><b>The record said why.</b>
+      <small>Every choice was a mark on the board, and every agent's reason for it is kept word for word in the run's record of model calls. The reasons were kept beside the board, not on it. The readers on this page put each choice and its reason side by side, and that is how each failure on this page was found and explained.</small></span></div>
   </div>
   <p>If you run AI agents as a team, check what the board tells each one. Agents act on the signal you give them. A false signal leads them wrong just as reliably as a true one leads them right.</p>
 </div></section>""")
