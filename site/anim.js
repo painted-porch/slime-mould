@@ -71,7 +71,7 @@
     this.canvas.height = Math.round(h * dpr);
     this.w = w; this.h = h; this.dpr = dpr;
     this.unit = Math.min(1.45, w / 340);
-    this.text = Math.max(0.95, Math.min(1.15, w / 340));
+    this.text = Math.max(0.95, Math.min(1.15, w / 340)) * (window.NM_TEXT || 1);
   };
   MapView.prototype.px = function (x, y) {
     var b = this.box;
@@ -472,6 +472,18 @@
   Player.prototype.resize = function () { this.maps.forEach(function (m) { m.resize(); }); this.render(); };
 
   var players = Array.prototype.map.call(document.querySelectorAll(".nm-set"), function (set) { return new Player(set); });
+  // Frame mode, for rendering video and stills (site/render_wide.py): draw one fixed moment and do nothing else.
+  if (window.NM_FRAME) {
+    players.forEach(function (p) {
+      if (window.NM_FRAME.sec) { p.perRound = window.NM_FRAME.sec; }
+      if (window.NM_FRAME.upto !== undefined) { p.last = Math.min(p.last, window.NM_FRAME.upto); }
+      p.time = window.NM_FRAME.round !== undefined ? START_HOLD + window.NM_FRAME.round * p.perRound : window.NM_FRAME.time;
+      p.clock = p.time;
+      if (p.reader) { p.reader.load(); }
+      p.render();
+    });
+    return;
+  }
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {

@@ -33,3 +33,16 @@ class TestAnimData:
         piece = np.array([[0.0, 0.0], [0.001, 0.0], [0.01, 0.0], [0.011, 0.0]])
         out = anim_data._simplify(piece, 0.005)
         assert out[0].tolist() == [0.0, 0.0] and out[-1].tolist() == [0.011, 0.0] and len(out) == 3
+
+
+@pytest.mark.unit
+class TestRenderWide:
+    """The widescreen renderer frames each map as the page does."""
+
+    def test_box_aspect_matches_the_page_padding(self) -> None:
+        """A unit square of cities, padded as anim.js pads it, gives height over width."""
+        import render_wide
+
+        points = [[0.0, 0.0], [1.0, 1.0]]
+        expected = (1.0 + 2 * 0.07) / (1.0 + 0.07 * 1.6 + 0.07)
+        assert render_wide.box_aspect(points, branch=False) == pytest.approx(expected)
